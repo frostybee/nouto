@@ -75,7 +75,8 @@ export function getEffectiveHeaders(request: CodegenRequest): Array<{ key: strin
 
   // User headers
   for (const h of request.headers) {
-    if (h.enabled && h.key) headers.push({ key: h.key, value: h.value });
+    const key = h.key.trim();
+    if (h.enabled && key) headers.push({ key, value: h.value.trim() });
   }
 
   // Auth headers

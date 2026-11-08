@@ -12,8 +12,9 @@
     suggestionDescriptions?: Record<string, HeaderInfo>;
     oninput?: (value: string) => void;
     onkeydown?: (e: KeyboardEvent) => void;
+    onblur?: () => void;
   }
-  let { value = '', placeholder = '', suggestions = [], suggestionDescriptions, oninput, onkeydown }: Props = $props();
+  let { value = '', placeholder = '', suggestions = [], suggestionDescriptions, oninput, onkeydown, onblur }: Props = $props();
 
   let inputElement: HTMLInputElement | undefined = $state();
   let showDropdown = $state(false);
@@ -218,6 +219,7 @@
   }
 
   function handleBlur() {
+    onblur?.();
     // Delay to allow click on dropdown
     setTimeout(() => {
       if (isResizing) return;

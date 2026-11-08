@@ -350,6 +350,7 @@
         items={request.headers}
         onchange={(items) => setHeaders(items)}
         keyPlaceholder="Metadata key"
+        trimOnBlur={true}
         valuePlaceholder="Value"
       />
     {:else if activeTab === 'tls'}

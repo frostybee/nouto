@@ -5,6 +5,15 @@
 import { substituteVariables, collectionScopedHeaders } from '../stores/environment.svelte';
 import { substitutePathParams } from '@nouto/core';
 import type { AuthState, BodyState, KeyValue, PathParam } from '../types';
+
+/**
+ * Trim header names and values. Surrounding whitespace is not part of a field
+ * value, and a name containing it is rejected by the HTTP clients.
+ */
+export function trimHeaderRows<T extends { key: string; value: string }>(rows: T[]): T[] {
+  return rows.map(row => ({ ...row, key: (row.key || '').trim(), value: (row.value || '').trim() }));
+}
+
 /**
  * Apply path parameter and variable substitution to URL, params, headers, body,
  * and auth fields before sending.
@@ -56,24 +65,24 @@ export function resolveRequestVariables(
   const mergedHeaderMap = new Map<string, KeyValue>();
   for (const h of scopedHeaders) {
     if (h.enabled && h.key) {
-      mergedHeaderMap.set(h.key.toLowerCase(), { id: '', key: h.key, value: h.value, enabled: true });
+      mergedHeaderMap.set(h.key.trim().toLowerCase(), { id: '', key: h.key, value: h.value, enabled: true });
     }
   }
   if (headers) {
     for (const h of headers) {
       if (h.key && h.enabled) {
-        mergedHeaderMap.set(h.key.toLowerCase(), h);
+        mergedHeaderMap.set(h.key.trim().toLowerCase(), h);
       }
     }
   }
   const allHeaders = Array.from(mergedHeaderMap.values());
 
   // Substitute variables in headers
-  const resolvedHeaders = allHeaders.map(h => ({
+  const resolvedHeaders = trimHeaderRows(allHeaders.map(h => ({
     ...h,
     key: substituteVariables(h.key),
     value: substituteVariables(h.value),
-  }));
+  })));
 
   return { url: resolvedUrl, body: resolvedBody, auth: resolvedAuth, params: resolvedParams, headers: resolvedHeaders, pathParams: resolvedPathParams };
 }

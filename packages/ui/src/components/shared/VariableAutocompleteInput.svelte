@@ -8,8 +8,9 @@
     placeholder?: string;
     oninput?: (value: string) => void;
     onkeydown?: (e: KeyboardEvent) => void;
+    onblur?: () => void;
   }
-  let { value = '', placeholder = '', oninput, onkeydown }: Props = $props();
+  let { value = '', placeholder = '', oninput, onkeydown, onblur }: Props = $props();
 
   let inputElement: HTMLInputElement | undefined = $state();
   let showDropdown = $state(false);
@@ -187,6 +188,7 @@
   }
 
   function handleBlur() {
+    onblur?.();
     setTimeout(() => {
       if (isResizing) return;
       showDropdown = false;

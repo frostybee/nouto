@@ -23,6 +23,7 @@ All notable changes to the Nouto desktop app will be documented in this file.
 
 ### Fixed
 
+- Request header names and values are trimmed when the field loses focus and when the request is sent, so a header name or value with stray spaces no longer breaks the request ([#3](https://github.com/frostybee/nouto/issues/3))
 - Response JSON key order is now preserved from the wire (enabled `serde_json` `preserve_order`); previously the Rust backend silently alphabetized all object keys
 - Benchmark now correctly substitutes collection-scoped and folder-scoped variables
 - A request that can't connect shows the categorized error view, for example **Connection refused** with a suggestion, and its error text names the cause instead of stopping at "error sending request for url". OAuth token requests and OpenAPI preview requests report the cause the same way

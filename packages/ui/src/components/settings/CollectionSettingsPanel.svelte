@@ -220,6 +220,7 @@
           <KeyValueEditor
             items={editedHeaders}
             keyPlaceholder="Header Name"
+            trimOnBlur={true}
             valuePlaceholder="Header Value"
             onchange={(h) => (editedHeaders = h)}
             keySuggestions={COMMON_HTTP_HEADERS}

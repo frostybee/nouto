@@ -559,15 +559,8 @@ impl HttpClient {
         let mut builder = client.request(method, &url);
 
         // Add headers
-        let mut has_user_agent = false;
-        for kv in &config.headers {
-            if kv.enabled && !kv.key.is_empty() {
-                if kv.key.eq_ignore_ascii_case("user-agent") {
-                    has_user_agent = true;
-                }
-                builder = builder.header(&kv.key, &kv.value);
-            }
-        }
+        let (with_headers, has_user_agent) = apply_user_headers(builder, &config.headers);
+        builder = with_headers;
 
         // Set default User-Agent if not provided by the user
         if !has_user_agent {
@@ -823,6 +816,25 @@ fn parse_response_body(bytes: &[u8], content_type: Option<&str>) -> (Value, Cont
 }
 
 /// Convert HTTP status code to text description
+/// Adds the enabled headers, trimmed, and reports whether one was User-Agent.
+/// Surrounding whitespace is not part of a field value and makes a name invalid.
+fn apply_user_headers(
+    mut builder: reqwest::RequestBuilder,
+    headers: &[KeyValue],
+) -> (reqwest::RequestBuilder, bool) {
+    let mut has_user_agent = false;
+    for kv in headers {
+        let name = kv.key.trim();
+        if kv.enabled && !name.is_empty() {
+            if name.eq_ignore_ascii_case("user-agent") {
+                has_user_agent = true;
+            }
+            builder = builder.header(name, kv.value.trim());
+        }
+    }
+    (builder, has_user_agent)
+}
+
 fn status_code_to_text(status: StatusCode) -> String {
     status.canonical_reason().unwrap_or("Unknown").to_string()
 }
@@ -830,6 +842,44 @@ fn status_code_to_text(status: StatusCode) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // --- User headers ---
+
+    fn header(key: &str, value: &str) -> KeyValue {
+        KeyValue {
+            key: key.to_string(),
+            value: value.to_string(),
+            enabled: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn user_headers_are_trimmed_and_blank_names_skipped() {
+        let headers = vec![
+            header("Accept ", " application/json "),
+            header(" User-Agent", "custom"),
+            header("   ", "dropped"),
+        ];
+
+        let (builder, has_user_agent) =
+            apply_user_headers(Client::new().get("http://example.com"), &headers);
+        let request = builder.build().unwrap();
+
+        assert!(has_user_agent);
+        assert_eq!(request.headers().len(), 2);
+        assert_eq!(request.headers()["accept"], "application/json");
+    }
+
+    #[test]
+    fn untrimmed_header_name_is_rejected_by_reqwest() {
+        let result = Client::new()
+            .get("http://example.com")
+            .header("Accept ", "application/json")
+            .build();
+
+        assert!(result.is_err());
+    }
 
     // --- Header flattening ---
 

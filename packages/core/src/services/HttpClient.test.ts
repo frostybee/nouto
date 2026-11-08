@@ -227,6 +227,16 @@ describe('HttpClient - executeRequest', () => {
     expect(data.headers['x-custom-header']).toBe('test-value');
   });
 
+  it('trims header names and values before sending', async () => {
+    const res = await executeRequest(makeConfig({
+      path: '/echo-headers',
+      headers: { 'X-Custom-Header ': '  test-value  ', '   ': 'dropped' },
+    }));
+    const data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+    expect(data.headers['x-custom-header']).toBe('test-value');
+    expect(Object.values(data.headers)).not.toContain('dropped');
+  });
+
   it('basic auth generates Authorization header', async () => {
     const res = await executeRequest(makeConfig({
       path: '/echo-headers',

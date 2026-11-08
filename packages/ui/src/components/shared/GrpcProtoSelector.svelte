@@ -4,6 +4,7 @@
   import { request } from '../../stores';
   import { patchGrpc } from '../../stores/request.svelte';
   import { postMessage } from '../../lib/vscode';
+  import { trimHeaderRows } from '../../lib/http-helpers';
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -36,7 +37,7 @@
     if (useReflection) {
       const metadata: Record<string, string> = {};
       if (Array.isArray(request.headers)) {
-        for (const h of request.headers) {
+        for (const h of trimHeaderRows(request.headers)) {
           if (h.enabled && h.key) metadata[h.key] = h.value || '';
         }
       }

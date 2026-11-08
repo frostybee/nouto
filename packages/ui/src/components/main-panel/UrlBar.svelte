@@ -1,7 +1,7 @@
 <script lang="ts">
   import { request, setMethod, setUrl, setHeaders, setAuth, setBody, isLoading, setLoading, downloadProgress, type HttpMethod } from '../../stores';
   import { setUrlAndParams, setPathParams, resetRequest, requestContext } from '../../stores/request.svelte';
-  import { resolveRequestVariables } from '../../lib/http-helpers';
+  import { resolveRequestVariables, trimHeaderRows } from '../../lib/http-helpers';
   import { ui, setConnectionMode } from '../../stores/ui.svelte';
   import { postMessage as vsCodePostMessage } from '../../lib/vscode';
   import { tick } from 'svelte';
@@ -481,13 +481,18 @@
     }
   }
 
+  function resolvedHeaderRows() {
+    const rows = Array.isArray(request.headers) ? request.headers : [];
+    return trimHeaderRows(rows.map(h => ({ ...h, key: substituteVariables(h.key), value: substituteVariables(h.value) })));
+  }
+
   function handleGrpcInvoke() {
     if (!currentUrl.trim() || loading || !request.grpc?.serviceName || !request.grpc?.methodName) return;
     messageBus({ type: 'grpcInvoke', data: JSON.parse(JSON.stringify({
       address: substituteVariables(currentUrl),
       serviceName: request.grpc?.serviceName || '',
       methodName: request.grpc?.methodName || '',
-      metadata: (Array.isArray(request.headers) ? request.headers : []).map(h => ({ ...h, key: substituteVariables(h.key), value: substituteVariables(h.value) })),
+      metadata: resolvedHeaderRows(),
       auth: request.auth,
       body: request.body.content ? substituteVariables(request.body.content) : '{}',
       useReflection: request.grpc?.useReflection ?? true,
@@ -537,13 +542,13 @@
       }
     } else if (connectionMode === 'websocket') {
       if (!currentUrl.trim()) return;
-      messageBus({ type: 'wsConnect', data: { url: substituteVariables(currentUrl), headers: (Array.isArray(request.headers) ? request.headers : []).map(h => ({ ...h, key: substituteVariables(h.key), value: substituteVariables(h.value) })), autoReconnect: false, reconnectIntervalMs: 3000 } });
+      messageBus({ type: 'wsConnect', data: { url: substituteVariables(currentUrl), headers: resolvedHeaderRows(), autoReconnect: false, reconnectIntervalMs: 3000 } });
     } else if (connectionMode === 'sse') {
       if (!currentUrl.trim()) return;
-      messageBus({ type: 'sseConnect', data: { url: substituteVariables(currentUrl), headers: (Array.isArray(request.headers) ? request.headers : []).map(h => ({ ...h, key: substituteVariables(h.key), value: substituteVariables(h.value) })), autoReconnect: true, withCredentials: false } });
+      messageBus({ type: 'sseConnect', data: { url: substituteVariables(currentUrl), headers: resolvedHeaderRows(), autoReconnect: true, withCredentials: false } });
     } else if (connectionMode === 'graphql-ws') {
       if (!currentUrl.trim()) return;
-      messageBus({ type: 'gqlSubSubscribe', data: { url: substituteVariables(request.url), headers: (Array.isArray(request.headers) ? request.headers : []).map(h => ({ ...h, key: substituteVariables(h.key), value: substituteVariables(h.value) })), query: request.body.content || '', variables: request.body.graphqlVariables, operationName: request.body.graphqlOperationName } } as any);
+      messageBus({ type: 'gqlSubSubscribe', data: { url: substituteVariables(request.url), headers: resolvedHeaderRows(), query: request.body.content || '', variables: request.body.graphqlVariables, operationName: request.body.graphqlOperationName } } as any);
     } else {
       handleSend();
     }
@@ -1147,7 +1152,7 @@
         Unsubscribe
       </button>
     {:else}
-      <button class="send-button" onclick={() => messageBus({ type: 'gqlSubSubscribe', data: { url: substituteVariables(request.url), headers: (Array.isArray(request.headers) ? request.headers : []).map(h => ({ ...h, key: substituteVariables(h.key), value: substituteVariables(h.value) })), query: request.body.content || '', variables: request.body.graphqlVariables, operationName: request.body.graphqlOperationName } } as any)} disabled={!currentUrl.trim()}>
+      <button class="send-button" onclick={() => messageBus({ type: 'gqlSubSubscribe', data: { url: substituteVariables(request.url), headers: resolvedHeaderRows(), query: request.body.content || '', variables: request.body.graphqlVariables, operationName: request.body.graphqlOperationName } } as any)} disabled={!currentUrl.trim()}>
         Subscribe
       </button>
     {/if}
@@ -1157,7 +1162,7 @@
         Disconnect
       </button>
     {:else}
-      <button class="send-button" onclick={() => messageBus({ type: 'wsConnect', data: { url: substituteVariables(currentUrl), headers: (Array.isArray(request.headers) ? request.headers : []).map(h => ({ ...h, key: substituteVariables(h.key), value: substituteVariables(h.value) })), autoReconnect: false, reconnectIntervalMs: 3000 } })} disabled={!currentUrl.trim()}>
+      <button class="send-button" onclick={() => messageBus({ type: 'wsConnect', data: { url: substituteVariables(currentUrl), headers: resolvedHeaderRows(), autoReconnect: false, reconnectIntervalMs: 3000 } })} disabled={!currentUrl.trim()}>
         Connect
       </button>
     {/if}
@@ -1193,7 +1198,7 @@
         Disconnect
       </button>
     {:else}
-      <button class="send-button" onclick={() => messageBus({ type: 'sseConnect', data: { url: substituteVariables(currentUrl), headers: (Array.isArray(request.headers) ? request.headers : []).map(h => ({ ...h, key: substituteVariables(h.key), value: substituteVariables(h.value) })), autoReconnect: true, withCredentials: false } })} disabled={!currentUrl.trim()}>
+      <button class="send-button" onclick={() => messageBus({ type: 'sseConnect', data: { url: substituteVariables(currentUrl), headers: resolvedHeaderRows(), autoReconnect: true, withCredentials: false } })} disabled={!currentUrl.trim()}>
         Connect
       </button>
     {/if}

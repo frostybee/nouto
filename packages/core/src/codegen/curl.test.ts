@@ -1,5 +1,5 @@
 import { target } from './curl';
-import type { CodegenRequest } from './index';
+import { getEffectiveHeaders, type CodegenRequest } from './index';
 import { parseCurl } from '../parsers/curl-parser';
 
 function makeRequest(overrides: Partial<CodegenRequest> = {}): CodegenRequest {
@@ -15,6 +15,16 @@ function makeRequest(overrides: Partial<CodegenRequest> = {}): CodegenRequest {
 }
 
 describe('cURL codegen', () => {
+  it('trims header names and values and skips blank names', () => {
+    const headers = getEffectiveHeaders(makeRequest({
+      headers: [
+        { id: '1', key: 'Accept ', value: ' application/json ', enabled: true },
+        { id: '2', key: '   ', value: 'dropped', enabled: true },
+      ],
+    }));
+    expect(headers).toEqual([{ key: 'Accept', value: 'application/json' }]);
+  });
+
   it('should generate GET request without -X flag', () => {
     const code = target.generate(makeRequest());
     expect(code).toContain('https://api.example.com');

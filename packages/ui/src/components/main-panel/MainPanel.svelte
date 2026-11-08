@@ -886,6 +886,7 @@
             keyPlaceholder="Header"
             valuePlaceholder="Value"
             emptyText="No request headers added yet"
+            trimOnBlur={true}
             onchange={handleHeadersChange}
             keySuggestions={COMMON_HTTP_HEADERS}
             keyDescriptions={HTTP_HEADER_DESCRIPTIONS}

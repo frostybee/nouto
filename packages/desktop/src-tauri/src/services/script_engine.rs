@@ -488,8 +488,9 @@ impl ScriptEngine {
                     // Headers
                     if let Some(headers) = config["headers"].as_object() {
                         for (k, v) in headers {
-                            if let Some(val) = v.as_str() {
-                                builder = builder.header(k.as_str(), val);
+                            let name = k.trim();
+                            if let (false, Some(val)) = (name.is_empty(), v.as_str()) {
+                                builder = builder.header(name, val.trim());
                             }
                         }
                     }

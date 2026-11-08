@@ -22,8 +22,9 @@
     keyDescriptions?: Record<string, HeaderInfo>;
     valueSuggestions?: Record<string, string[]>;
     keyValidator?: (key: string) => string | null;
+    trimOnBlur?: boolean;
   }
-  let { items = [], keyPlaceholder = 'Key', valuePlaceholder = 'Value', emptyText = 'No items added yet', showDescription = false, showSecretToggle = false, showBulkEdit = false, onchange, keySuggestions, keyDescriptions, valueSuggestions, keyValidator }: Props = $props();
+  let { items = [], keyPlaceholder = 'Key', valuePlaceholder = 'Value', emptyText = 'No items added yet', showDescription = false, showSecretToggle = false, showBulkEdit = false, onchange, keySuggestions, keyDescriptions, valueSuggestions, keyValidator, trimOnBlur = false }: Props = $props();
 
   // Bulk edit mode
   let bulkMode = $state(false);
@@ -109,6 +110,16 @@
     const newItems = [...items];
     newItems[index] = { ...newItems[index], value };
     updateItems(newItems);
+  }
+
+  function trimKeyOnBlur(index: number) {
+    const key = items[index]?.key;
+    if (trimOnBlur && key !== undefined && key !== key.trim()) updateKey(index, key.trim());
+  }
+
+  function trimValueOnBlur(index: number) {
+    const value = items[index]?.value;
+    if (trimOnBlur && value !== undefined && value !== value.trim()) updateValue(index, value.trim());
   }
 
   function autoResize(el: HTMLTextAreaElement) {
@@ -261,6 +272,7 @@
               suggestions={keySuggestions}
               suggestionDescriptions={keyDescriptions}
               oninput={(value) => updateKey(index, value)}
+              onblur={() => trimKeyOnBlur(index)}
               onkeydown={(e) => handleKeyDown(e, index)}
             />
           {:else}
@@ -271,6 +283,7 @@
               placeholder={keyPlaceholder}
               value={item.key}
               oninput={(e) => updateKey(index, e.currentTarget.value)}
+              onblur={() => trimKeyOnBlur(index)}
               onkeydown={(e) => handleKeyDown(e, index)}
             />
           {/if}
@@ -291,6 +304,7 @@
                 placeholder={valuePlaceholder}
                 value={item.value}
                 oninput={(e) => updateValue(index, e.currentTarget.value)}
+                onblur={() => trimValueOnBlur(index)}
                 onkeydown={(e) => handleKeyDown(e, index)}
               />
             {:else if valueSuggestions && getValueSuggestionsForRow(item.key)?.length}
@@ -299,6 +313,7 @@
                 placeholder={valuePlaceholder}
                 suggestions={getValueSuggestionsForRow(item.key) ?? []}
                 oninput={(value) => updateValue(index, value)}
+                onblur={() => trimValueOnBlur(index)}
                 onkeydown={(e) => handleKeyDown(e, index)}
               />
             {:else}
@@ -306,6 +321,7 @@
                 value={item.value}
                 placeholder={valuePlaceholder}
                 oninput={(val) => updateValue(index, val)}
+                onblur={() => trimValueOnBlur(index)}
                 onkeydown={(e) => handleKeyDown(e, index)}
               />
             {/if}

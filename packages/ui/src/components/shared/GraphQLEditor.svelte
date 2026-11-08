@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import type { BodyState, AuthState, KeyValue } from '../../types';
   import { postMessage, onMessage } from '../../lib/vscode';
+  import { trimHeaderRows } from '../../lib/http-helpers';
   import { setSchemaLoading, setSchema, setSchemaError, graphqlSchemaStore } from '../../stores/graphqlSchema.svelte';
   import GraphQLSchemaExplorer from './GraphQLSchemaExplorer.svelte';
   import CodeMirrorEditor from './CodeMirrorEditor.svelte';
@@ -79,7 +80,7 @@
     showExplorer = true;
     postMessage({
       type: 'introspectGraphQL',
-      data: $state.snapshot({ url, headers: headers || [], auth: auth || { type: 'none' } }),
+      data: $state.snapshot({ url, headers: trimHeaderRows(headers || []), auth: auth || { type: 'none' } }),
     });
   }
 

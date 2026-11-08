@@ -6,6 +6,7 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 ### Fixed
 
+- Request header names and values are trimmed when the field loses focus and when the request is sent, so a header name with a trailing space no longer fails the request with `ERR_INVALID_HTTP_TOKEN` ([#3](https://github.com/frostybee/nouto/issues/3)).
 - The response panel shows the standard reason phrase for standard status codes, for example `400 Bad Request`, even when the server puts its own text in the status line. The server's text appears only for codes with no standard phrase ([#4](https://github.com/frostybee/nouto/issues/4)).
 
 ## [1.6.7] - 2026-10-15

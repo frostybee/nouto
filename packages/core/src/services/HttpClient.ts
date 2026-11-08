@@ -464,10 +464,20 @@ export async function executeRequest(config: HttpRequestConfig): Promise<HttpRes
   }
 }
 
+/** Surrounding whitespace is not part of a field value, and Node rejects a name containing it. */
+function trimHeaders(headers: Record<string, string> | undefined): Record<string, string> {
+  const trimmed: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    const key = name.trim();
+    if (key) trimmed[key] = typeof value === 'string' ? value.trim() : value;
+  }
+  return trimmed;
+}
+
 async function executeRequestImpl(config: HttpRequestConfig): Promise<HttpResponse> {
   const url = buildRequestUrl(config.url, config.params);
   const method = config.method.toUpperCase();
-  const headers = { ...config.headers };
+  const headers = trimHeaders(config.headers);
   const maxRedirects = config.maxRedirects ?? 5;
 
   // Set default User-Agent if not provided by the user
