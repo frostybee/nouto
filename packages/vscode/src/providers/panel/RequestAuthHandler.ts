@@ -1,3 +1,4 @@
+import * as http from 'http';
 import type { HttpResponse, OAuthService, AwsSignatureService } from '@nouto/core/services';
 import type { OAuth2Config, OAuthToken } from '../../services/types';
 
@@ -175,7 +176,7 @@ export class RequestAuthHandler {
     const emptyTiming = { dnsLookup: 0, tcpConnection: 0, tlsHandshake: 0, ttfb: duration, contentTransfer: 0, total: duration };
     return {
       status: res.statusCode,
-      statusText: res.statusMessage || '',
+      statusText: http.STATUS_CODES[res.statusCode] || res.statusMessage || '',
       headers: flatHeaders,
       data: parsedData,
       httpVersion: '1.1',

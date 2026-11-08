@@ -1151,7 +1151,7 @@ describe('RequestAuthHandler', () => {
 
     });
 
-    it('defaults statusMessage to empty string when missing', async () => {
+    it('uses the standard reason phrase when statusMessage is missing', async () => {
       const { handler } = createHandler();
       const ntlmResponse = {
         statusCode: 204,
@@ -1167,7 +1167,27 @@ describe('RequestAuthHandler', () => {
       });
 
       expect(result.status).toBe(204);
-      expect(result.statusText).toBe('');
+      expect(result.statusText).toBe('No Content');
+
+    });
+
+    it('prefers the standard reason phrase over a custom statusMessage', async () => {
+      const { handler } = createHandler();
+      const ntlmResponse = {
+        statusCode: 400,
+        statusMessage: 'The provided id could not be validated.',
+        headers: {},
+        body: '',
+      };
+
+      mockHttpntlm.get.mockImplementation((_opts: any, cb: any) => cb(null, ntlmResponse));
+
+      const result = await handler.executeNtlmRequest({
+        url: 'https://intranet.corp.com/api',
+        _ntlmAuth: { username: 'user', password: 'pass', domain: '', workstation: '' },
+      });
+
+      expect(result.statusText).toBe('Bad Request');
 
     });
 

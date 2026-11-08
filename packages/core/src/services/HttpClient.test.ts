@@ -81,6 +81,11 @@ function createTestServer(): http.Server {
         res.end(JSON.stringify({ error: 'Invalid Media Type.' }));
         break;
 
+      case '/status/599-custom-reason':
+        res.writeHead(599, 'Vendor Timeout', { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Vendor Timeout' }));
+        break;
+
       case '/status/418':
         res.writeHead(418, { 'Content-Type': 'text/plain' });
         res.end('teapot');
@@ -388,10 +393,16 @@ describe('HttpClient - executeRequest', () => {
     expect(res418.statusText).toBe("I'm a Teapot");
   });
 
-  it('statusText uses the reason phrase the server sends', async () => {
+  it('statusText prefers the standard phrase over a custom one from the server', async () => {
     const res = await executeRequest(makeConfig({ path: '/status/406-custom-reason' }));
     expect(res.status).toBe(406);
-    expect(res.statusText).toBe('Invalid Media Type');
+    expect(res.statusText).toBe('Not Acceptable');
+  });
+
+  it('statusText keeps the server phrase for a code with no standard phrase', async () => {
+    const res = await executeRequest(makeConfig({ path: '/status/599-custom-reason' }));
+    expect(res.status).toBe(599);
+    expect(res.statusText).toBe('Vendor Timeout');
   });
 
   it('statusText falls back to the standard phrase when the server sends none', async () => {

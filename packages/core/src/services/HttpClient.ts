@@ -633,7 +633,7 @@ async function executeRequestImpl(config: HttpRequestConfig): Promise<HttpRespon
 
   return {
     status: result.status,
-    statusText: result.statusMessage || http.STATUS_CODES[result.status] || '',
+    statusText: http.STATUS_CODES[result.status] || result.statusMessage || '',
     headers: result.headers,
     data: parsedData,
     httpVersion: result.httpVersion,

@@ -4,6 +4,10 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 ## [Unreleased]
 
+### Fixed
+
+- The response panel shows the standard reason phrase for standard status codes, for example `400 Bad Request`, even when the server puts its own text in the status line. The server's text appears only for codes with no standard phrase ([#4](https://github.com/frostybee/nouto/issues/4)).
+
 ## [1.6.7] - 2026-10-15
 
 ### Fixed
