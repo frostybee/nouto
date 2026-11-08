@@ -8,6 +8,15 @@ Release history for the Nouto VS Code extension. The desktop app and the standal
 - [Desktop app changelog](https://github.com/frostybee/nouto/blob/main/packages/desktop/CHANGELOG.md)
 - [JSON Explorer extension changelog](https://github.com/frostybee/nouto/blob/main/packages/json-explorer-ext/CHANGELOG.md)
 
+## 1.6.8
+
+Released November 2026.
+
+### Fixed
+
+- Request header names and values are trimmed when the field loses focus and when the request is sent, so a header name with a trailing space no longer fails the request with `ERR_INVALID_HTTP_TOKEN` ([#3](https://github.com/frostybee/nouto/issues/3))
+- The response panel shows the standard reason phrase for standard status codes, for example `400 Bad Request`, even when the server puts its own text in the status line. The server's text appears only for codes with no standard phrase ([#4](https://github.com/frostybee/nouto/issues/4))
+
 ## 1.6.7
 
 Released October 2026.

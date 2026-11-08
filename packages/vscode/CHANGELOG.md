@@ -4,6 +4,8 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 ## [Unreleased]
 
+## [1.6.8] - 2026-11-08
+
 ### Fixed
 
 - Request header names and values are trimmed when the field loses focus and when the request is sent, so a header name with a trailing space no longer fails the request with `ERR_INVALID_HTTP_TOKEN` ([#3](https://github.com/frostybee/nouto/issues/3)).
