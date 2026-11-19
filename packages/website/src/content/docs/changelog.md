@@ -8,6 +8,14 @@ Release history for the Nouto VS Code extension. The desktop app and the standal
 - [Desktop app changelog](https://github.com/frostybee/nouto/blob/main/packages/desktop/CHANGELOG.md)
 - [JSON Explorer extension changelog](https://github.com/frostybee/nouto/blob/main/packages/json-explorer-ext/CHANGELOG.md)
 
+## 1.6.9
+
+Released November 2026.
+
+### Fixed
+
+- Sending a multipart form with a **File** field no longer fails with `The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object`. The file is uploaded, and the part uses the file's name when no file name is set ([#5](https://github.com/frostybee/nouto/issues/5))
+
 ## 1.6.8
 
 Released November 2026.
