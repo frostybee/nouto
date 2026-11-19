@@ -4,6 +4,10 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 ## [Unreleased]
 
+### Fixed
+
+- Sending a multipart form with a **File** field no longer fails with `The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object`. The file is uploaded, and the part uses the file's name when no file name is set ([#5](https://github.com/frostybee/nouto/issues/5)).
+
 ## [1.6.8] - 2026-11-08
 
 ### Fixed

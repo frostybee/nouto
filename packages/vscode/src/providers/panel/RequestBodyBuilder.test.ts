@@ -290,10 +290,10 @@ describe('RequestBodyBuilder', () => {
       expect(mockFormDataAppend).toHaveBeenCalledWith('empty', '');
     });
 
-    it('appends file fields using createReadStream when file exists', async () => {
-      const mockStream = { pipe: jest.fn() };
+    it('appends file fields as a Buffer when file exists', async () => {
+      const fileBuffer = Buffer.from('pdf-bytes');
       const { builder, fileService } = createBuilder({
-        createReadStream: jest.fn().mockReturnValue(mockStream),
+        readFileAsBuffer: jest.fn().mockReturnValue(fileBuffer),
       });
       const items = [
         {
@@ -311,8 +311,9 @@ describe('RequestBodyBuilder', () => {
       );
 
       expect(fileService.fileExists).toHaveBeenCalledWith('/path/to/file.pdf');
-      expect(fileService.createReadStream).toHaveBeenCalledWith('/path/to/file.pdf');
-      expect(mockFormDataAppend).toHaveBeenCalledWith('upload', mockStream, {
+      expect(fileService.readFileAsBuffer).toHaveBeenCalledWith('/path/to/file.pdf');
+      expect(fileService.createReadStream).not.toHaveBeenCalled();
+      expect(mockFormDataAppend).toHaveBeenCalledWith('upload', fileBuffer, {
         filename: 'doc.pdf',
         contentType: 'application/pdf',
       });
@@ -331,14 +332,14 @@ describe('RequestBodyBuilder', () => {
       );
 
       expect(fileService.fileExists).toHaveBeenCalledWith('/missing.txt');
-      expect(fileService.createReadStream).not.toHaveBeenCalled();
+      expect(fileService.readFileAsBuffer).not.toHaveBeenCalled();
       expect(mockFormDataAppend).not.toHaveBeenCalled();
     });
 
-    it('passes undefined for optional fileName and fileMimeType when not provided', async () => {
-      const mockStream = { pipe: jest.fn() };
+    it('falls back to the file basename when fileName is not provided', async () => {
+      const fileBuffer = Buffer.from('bin');
       const { builder } = createBuilder({
-        createReadStream: jest.fn().mockReturnValue(mockStream),
+        readFileAsBuffer: jest.fn().mockReturnValue(fileBuffer),
       });
       const items = [
         { enabled: true, key: 'upload', value: '/path/file.bin', fieldType: 'file' },
@@ -348,8 +349,8 @@ describe('RequestBodyBuilder', () => {
         {},
       );
 
-      expect(mockFormDataAppend).toHaveBeenCalledWith('upload', mockStream, {
-        filename: undefined,
+      expect(mockFormDataAppend).toHaveBeenCalledWith('upload', fileBuffer, {
+        filename: 'file.bin',
         contentType: undefined,
       });
     });
@@ -381,9 +382,9 @@ describe('RequestBodyBuilder', () => {
     });
 
     it('handles mix of text and file fields', async () => {
-      const mockStream = { pipe: jest.fn() };
+      const fileBuffer = Buffer.from('txt');
       const { builder } = createBuilder({
-        createReadStream: jest.fn().mockReturnValue(mockStream),
+        readFileAsBuffer: jest.fn().mockReturnValue(fileBuffer),
       });
       const items = [
         { enabled: true, key: 'name', value: 'test' },
@@ -396,10 +397,51 @@ describe('RequestBodyBuilder', () => {
 
       expect(mockFormDataAppend).toHaveBeenCalledTimes(2);
       expect(mockFormDataAppend).toHaveBeenCalledWith('name', 'test');
-      expect(mockFormDataAppend).toHaveBeenCalledWith('file', mockStream, {
+      expect(mockFormDataAppend).toHaveBeenCalledWith('file', fileBuffer, {
         filename: 'f.txt',
         contentType: undefined,
       });
+    });
+  });
+
+  // Regression for issue #5: HttpClient serializes multipart bodies with
+  // formData.getBuffer(), which threw when a file field was a stream.
+  describe('build() - form-data body with the real form-data package', () => {
+    it('produces a body that getBuffer() can serialize, including the file part', async () => {
+      const RealFormData = jest.requireActual('form-data');
+      const FormDataMock = jest.requireMock('form-data').default as jest.Mock;
+      FormDataMock.mockImplementationOnce(() => new RealFormData());
+
+      const fs = jest.requireActual('fs') as typeof import('fs');
+      const os = jest.requireActual('os') as typeof import('os');
+      const path = jest.requireActual('path') as typeof import('path');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nouto-form-'));
+      const filePath = path.join(dir, 'oi.png');
+      fs.writeFileSync(filePath, 'PNG-BYTES');
+
+      try {
+        const { builder } = createBuilder({
+          createReadStream: (p: string) => fs.createReadStream(p),
+          readFileAsBuffer: (p: string) => fs.readFileSync(p),
+        });
+        const items = [
+          { enabled: true, key: 'name', value: 'Joma' },
+          { enabled: true, key: 'oi', value: filePath, fieldType: 'file', fileMimeType: 'image/png' },
+        ];
+        const result = await builder.build(
+          { type: 'form-data', content: JSON.stringify(items) },
+          {},
+        );
+
+        const serialized = result.formData.getBuffer().toString('utf8');
+        expect(serialized).toContain('name="name"');
+        expect(serialized).toContain('Joma');
+        expect(serialized).toContain('name="oi"; filename="oi.png"');
+        expect(serialized).toContain('Content-Type: image/png');
+        expect(serialized).toContain('PNG-BYTES');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 

@@ -1,3 +1,4 @@
+import * as path from 'path';
 import type { FileService } from '../../services/FileService';
 
 export interface BodyBuildResult {
@@ -100,8 +101,11 @@ export class RequestBodyBuilder {
         if (!item.enabled || !item.key) continue;
         if (item.fieldType === 'file' && item.value) {
           if (this.fileService.fileExists(item.value)) {
-            formData.append(item.key, this.fileService.createReadStream(item.value), {
-              filename: item.fileName || undefined,
+            // HttpClient serializes with formData.getBuffer(), which only accepts
+            // strings and Buffers, so the file must be read eagerly (not streamed).
+            // A Buffer carries no path, so the filename has to be set explicitly.
+            formData.append(item.key, this.fileService.readFileAsBuffer(item.value), {
+              filename: item.fileName || path.basename(item.value),
               contentType: item.fileMimeType || undefined,
             });
           }
