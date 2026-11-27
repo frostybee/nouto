@@ -4,6 +4,8 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 ## [Unreleased]
 
+## [1.6.10] - 2026-11-26
+
 ### Fixed
 
 - A `Content-Type` header you set is no longer replaced by the body type's default when its name is written in a different letter case, such as `content-type`. This also applies to the collection runner and benchmarks.

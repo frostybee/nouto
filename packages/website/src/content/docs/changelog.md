@@ -8,6 +8,15 @@ Release history for the Nouto VS Code extension. The desktop app and the standal
 - [Desktop app changelog](https://github.com/frostybee/nouto/blob/main/packages/desktop/CHANGELOG.md)
 - [JSON Explorer extension changelog](https://github.com/frostybee/nouto/blob/main/packages/json-explorer-ext/CHANGELOG.md)
 
+## 1.6.10
+
+Released November 2026.
+
+### Fixed
+
+- A `Content-Type` header you set is no longer replaced by the body type's default when its name is written in a different letter case, such as `content-type`. This also applies to the collection runner and benchmarks
+- The collection runner merges cookie jar cookies into a `Cookie` header written in any letter case, such as `cookie`, instead of dropping the cookies you set
+
 ## 1.6.9
 
 Released November 2026.
