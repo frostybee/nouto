@@ -4,7 +4,7 @@
 use crate::error::AppError;
 use crate::models::http::{RequestRegistry, SendRequestData};
 use crate::models::types::{AuthType, KeyValue, ResponseData};
-use crate::services::http_client::HttpRequestConfig;
+use crate::services::http_client::{set_default_header, HttpRequestConfig};
 use crate::services::request_executor::{
     spawn_request_execution, HistoryMeta, RequestExecutionContext,
 };
@@ -152,9 +152,11 @@ pub async fn send_request(
         "none" => (None, "none".to_string()),
         "json" => {
             if let Some(content) = &data.body.content {
-                headers_map
-                    .entry("Content-Type".to_string())
-                    .or_insert("application/json".to_string());
+                set_default_header(
+                    &mut headers_map,
+                    "Content-Type",
+                    "application/json".to_string(),
+                );
                 (Some(content.clone()), "json".to_string())
             } else {
                 (None, "none".to_string())
@@ -162,9 +164,7 @@ pub async fn send_request(
         }
         "text" => {
             if let Some(content) = &data.body.content {
-                headers_map
-                    .entry("Content-Type".to_string())
-                    .or_insert("text/plain".to_string());
+                set_default_header(&mut headers_map, "Content-Type", "text/plain".to_string());
                 (Some(content.clone()), "text".to_string())
             } else {
                 (None, "none".to_string())
@@ -172,9 +172,11 @@ pub async fn send_request(
         }
         "xml" => {
             if let Some(content) = &data.body.content {
-                headers_map
-                    .entry("Content-Type".to_string())
-                    .or_insert("application/xml".to_string());
+                set_default_header(
+                    &mut headers_map,
+                    "Content-Type",
+                    "application/xml".to_string(),
+                );
                 (Some(content.clone()), "xml".to_string())
             } else {
                 (None, "none".to_string())
@@ -182,9 +184,11 @@ pub async fn send_request(
         }
         "x-www-form-urlencoded" => {
             if let Some(content) = &data.body.content {
-                headers_map
-                    .entry("Content-Type".to_string())
-                    .or_insert("application/x-www-form-urlencoded".to_string());
+                set_default_header(
+                    &mut headers_map,
+                    "Content-Type",
+                    "application/x-www-form-urlencoded".to_string(),
+                );
                 // Parse the JSON array of form items into URL-encoded key=value pairs
                 let encoded = if let Ok(items) = serde_json::from_str::<Vec<Value>>(content) {
                     let mut serializer = form_urlencoded::Serializer::new(String::new());
@@ -229,9 +233,11 @@ pub async fn send_request(
                 if let Some(op_name) = &data.body.graphql_operation_name {
                     payload["operationName"] = Value::String(op_name.clone());
                 }
-                headers_map
-                    .entry("Content-Type".to_string())
-                    .or_insert("application/json".to_string());
+                set_default_header(
+                    &mut headers_map,
+                    "Content-Type",
+                    "application/json".to_string(),
+                );
                 (Some(payload.to_string()), "json".to_string())
             } else {
                 (None, "none".to_string())
@@ -240,13 +246,13 @@ pub async fn send_request(
         "binary" => {
             if let Some(file_path) = &data.body.content {
                 if let Some(mime) = &data.body.file_mime_type {
-                    headers_map
-                        .entry("Content-Type".to_string())
-                        .or_insert(mime.clone());
+                    set_default_header(&mut headers_map, "Content-Type", mime.clone());
                 } else {
-                    headers_map
-                        .entry("Content-Type".to_string())
-                        .or_insert("application/octet-stream".to_string());
+                    set_default_header(
+                        &mut headers_map,
+                        "Content-Type",
+                        "application/octet-stream".to_string(),
+                    );
                 }
                 // Read the file and store bytes for the HTTP client
                 match tokio::fs::read(file_path).await {

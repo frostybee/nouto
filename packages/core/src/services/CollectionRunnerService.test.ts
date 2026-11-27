@@ -1494,6 +1494,58 @@ describe('CollectionRunnerService', () => {
       expect(callConfig.headers['Content-Type']).toBe('text/plain');
     });
 
+    it('merges cookie jar cookies into a lowercase cookie header set by the user', async () => {
+      const req = makeRequest({
+        id: 'req-1',
+        name: 'Cookies',
+        method: 'GET',
+        headers: [{ id: 'h1', key: 'cookie', value: 'a=1', enabled: true }],
+      });
+
+      service.setCookieContext({
+        getCookiesForUrl: jest.fn().mockResolvedValue([{ name: 'jar', value: '2' }]),
+        setCookie: jest.fn(),
+      } as any);
+
+      executeRequest.mockResolvedValueOnce({
+        status: 200, statusText: 'OK', headers: {},
+        data: '{}', timing: { total: 50 }, timeline: [], httpVersion: '1.1',
+      });
+
+      await service.runCollection(
+        [req], defaultConfig, 'Test', defaultEnvData,
+        () => {}, () => {},
+      );
+
+      const callConfig = executeRequest.mock.calls[0][0];
+      expect(callConfig.headers['cookie']).toBe('a=1; jar=2');
+      expect(callConfig.headers['Cookie']).toBeUndefined();
+    });
+
+    it('keeps a lowercase content-type header set by the user', async () => {
+      const req = makeRequest({
+        id: 'req-1',
+        name: 'Yaml',
+        method: 'POST',
+        headers: [{ id: 'h1', key: 'content-type', value: 'application/yaml', enabled: true }],
+        body: { type: 'text', content: 'name: Alice' },
+      });
+
+      executeRequest.mockResolvedValueOnce({
+        status: 200, statusText: 'OK', headers: {},
+        data: '{}', timing: { total: 50 }, timeline: [], httpVersion: '1.1',
+      });
+
+      await service.runCollection(
+        [req], defaultConfig, 'Test', defaultEnvData,
+        () => {}, () => {},
+      );
+
+      const callConfig = executeRequest.mock.calls[0][0];
+      expect(callConfig.headers['content-type']).toBe('application/yaml');
+      expect(callConfig.headers['Content-Type']).toBeUndefined();
+    });
+
     it('should fallback for invalid x-www-form-urlencoded content (lines 410-411)', async () => {
       const req = makeRequest({
         id: 'req-1',

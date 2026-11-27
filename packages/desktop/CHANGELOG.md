@@ -23,6 +23,9 @@ All notable changes to the Nouto desktop app will be documented in this file.
 
 ### Fixed
 
+- A `Content-Type` or `Authorization` header is now sent once. Before, a `Content-Type` you set was sent next to the body type's default, and a hand-typed `Authorization` was sent next to the one from Basic, Bearer, Digest, NTLM or AWS auth (also in `nt.sendRequest`). The header you set wins for `Content-Type`; the configured auth wins for `Authorization`
+- gRPC auth now reliably replaces an `authorization` or API key metadata entry written in a different letter case. Before, which of the two was sent could change from call to call
+- The collection runner merges cookie jar cookies into a `Cookie` header written in any letter case instead of dropping the cookies you set
 - Request header names and values are trimmed when the field loses focus and when the request is sent, so a header name or value with stray spaces no longer breaks the request ([#3](https://github.com/frostybee/nouto/issues/3))
 - Response JSON key order is now preserved from the wire (enabled `serde_json` `preserve_order`); previously the Rust backend silently alphabetized all object keys
 - Benchmark now correctly substitutes collection-scoped and folder-scoped variables

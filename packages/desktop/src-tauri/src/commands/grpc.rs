@@ -112,6 +112,14 @@ pub struct GrpcEndStreamData {
     pub connection_id: String,
 }
 
+/// Sets a metadata entry, dropping any existing entry with the same name in a
+/// different letter case. Metadata keys are case-insensitive, and two spellings in
+/// the map would leave the one that reaches the wire to HashMap iteration order.
+fn replace_metadata(map: &mut HashMap<String, String>, name: &str, value: String) {
+    map.retain(|k, _| !k.trim().eq_ignore_ascii_case(name));
+    map.insert(name.to_string(), value);
+}
+
 /// Convert UI metadata array + auth into a flat HashMap for gRPC metadata headers
 fn build_metadata_map(
     metadata: Option<Vec<MetadataEntry>>,
@@ -134,7 +142,7 @@ fn build_metadata_map(
             "bearer" => {
                 if let Some(ref token) = auth.token {
                     if !token.is_empty() {
-                        map.insert("Authorization".to_string(), format!("Bearer {}", token));
+                        replace_metadata(&mut map, "Authorization", format!("Bearer {}", token));
                     }
                 }
             }
@@ -145,7 +153,7 @@ fn build_metadata_map(
                         let credentials =
                             format!("{}:{}", username, auth.password.as_deref().unwrap_or(""));
                         let encoded = base64::engine::general_purpose::STANDARD.encode(credentials);
-                        map.insert("Authorization".to_string(), format!("Basic {}", encoded));
+                        replace_metadata(&mut map, "Authorization", format!("Basic {}", encoded));
                     }
                 }
             }
@@ -155,14 +163,14 @@ fn build_metadata_map(
                     // Only add as metadata if apiKeyIn is not "query"
                     let in_loc = auth.api_key_in.as_deref().unwrap_or("header");
                     if in_loc != "query" && !name.is_empty() {
-                        map.insert(name.clone(), value.clone());
+                        replace_metadata(&mut map, name, value.clone());
                     }
                 }
             }
             "oauth2" => {
                 if let Some(ref token) = auth.oauth_token {
                     if !token.is_empty() {
-                        map.insert("Authorization".to_string(), format!("Bearer {}", token));
+                        replace_metadata(&mut map, "Authorization", format!("Bearer {}", token));
                     }
                 }
             }
@@ -791,6 +799,45 @@ mod tests {
             map.get("Authorization").map(String::as_str),
             Some("Bearer abc123")
         );
+    }
+
+    #[test]
+    fn build_metadata_map_auth_replaces_user_authorization_in_any_case() {
+        let auth = AuthState {
+            auth_type: "bearer".to_string(),
+            token: Some("abc123".to_string()),
+            username: None,
+            password: None,
+            api_key_name: None,
+            api_key_value: None,
+            api_key_in: None,
+            oauth_token: None,
+        };
+        let metadata = vec![entry("authorization", "Bearer typed", Some(true))];
+        let map = build_metadata_map(Some(metadata), Some(&auth));
+        assert_eq!(map.len(), 1);
+        assert_eq!(
+            map.get("Authorization").map(String::as_str),
+            Some("Bearer abc123")
+        );
+    }
+
+    #[test]
+    fn build_metadata_map_apikey_replaces_user_entry_in_any_case() {
+        let auth = AuthState {
+            auth_type: "apikey".to_string(),
+            token: None,
+            username: None,
+            password: None,
+            api_key_name: Some("X-Api-Key".to_string()),
+            api_key_value: Some("secret".to_string()),
+            api_key_in: Some("header".to_string()),
+            oauth_token: None,
+        };
+        let metadata = vec![entry("x-api-key", "typed", Some(true))];
+        let map = build_metadata_map(Some(metadata), Some(&auth));
+        assert_eq!(map.len(), 1);
+        assert_eq!(map.get("X-Api-Key").map(String::as_str), Some("secret"));
     }
 
     #[test]

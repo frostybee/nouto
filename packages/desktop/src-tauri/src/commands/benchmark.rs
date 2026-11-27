@@ -6,7 +6,7 @@ use crate::models::types::{
     AuthState, AuthType, BenchmarkConfig, BenchmarkIteration, BenchmarkResult, BenchmarkStatistics,
     DistributionBucket, HttpMethod, KeyValue,
 };
-use crate::services::http_client::{HttpClient, HttpRequestConfig};
+use crate::services::http_client::{set_default_header, HttpClient, HttpRequestConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -308,9 +308,11 @@ fn build_benchmark_config(data: &StartBenchmarkData) -> HttpRequestConfig {
         match btype {
             "json" => {
                 if let Some(c) = &content {
-                    headers_map
-                        .entry("Content-Type".to_string())
-                        .or_insert("application/json".to_string());
+                    set_default_header(
+                        &mut headers_map,
+                        "Content-Type",
+                        "application/json".to_string(),
+                    );
                     (Some(c.clone()), "json".to_string())
                 } else {
                     (None, "none".to_string())
@@ -318,9 +320,7 @@ fn build_benchmark_config(data: &StartBenchmarkData) -> HttpRequestConfig {
             }
             "text" => {
                 if let Some(c) = &content {
-                    headers_map
-                        .entry("Content-Type".to_string())
-                        .or_insert("text/plain".to_string());
+                    set_default_header(&mut headers_map, "Content-Type", "text/plain".to_string());
                     (Some(c.clone()), "text".to_string())
                 } else {
                     (None, "none".to_string())

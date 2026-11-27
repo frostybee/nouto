@@ -1,5 +1,6 @@
 import { executeRequest } from './HttpClient';
 import { resolveDynamicVariable } from '../utils/dynamic-variables';
+import { hasHeader } from '../utils/headers';
 import type {
   SavedRequest,
   EnvironmentsData,
@@ -148,7 +149,7 @@ export class BenchmarkService {
         if (request.body.type === 'json' && content) {
           try {
             requestConfig.data = JSON.parse(content);
-            headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+            if (!hasHeader(headers, 'Content-Type')) headers['Content-Type'] = 'application/json';
           } catch {
             requestConfig.data = content;
           }

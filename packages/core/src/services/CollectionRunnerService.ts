@@ -7,6 +7,7 @@ import { resolveScriptsForRequest } from './ScriptInheritanceService';
 import { resolveAssertionsForRequest } from './AssertionInheritanceService';
 import { resolveDynamicVariable } from '../utils/dynamic-variables';
 import { splitSetCookieHeader } from '../utils/set-cookie';
+import { findHeaderKey, hasHeader } from '../utils/headers';
 import type {
   SavedRequest,
   EnvironmentsData,
@@ -544,17 +545,17 @@ export class CollectionRunnerService {
         if (request.body.type === 'json' && content) {
           try {
             config.data = JSON.parse(content);
-            headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+            if (!hasHeader(headers, 'Content-Type')) headers['Content-Type'] = 'application/json';
           } catch {
             config.data = content;
-            headers['Content-Type'] = headers['Content-Type'] || 'text/plain';
+            if (!hasHeader(headers, 'Content-Type')) headers['Content-Type'] = 'text/plain';
           }
         } else if (request.body.type === 'text' && content) {
           config.data = content;
-          headers['Content-Type'] = headers['Content-Type'] || 'text/plain';
+          if (!hasHeader(headers, 'Content-Type')) headers['Content-Type'] = 'text/plain';
         } else if (request.body.type === 'xml' && content) {
           config.data = content;
-          headers['Content-Type'] = headers['Content-Type'] || 'application/xml';
+          if (!hasHeader(headers, 'Content-Type')) headers['Content-Type'] = 'application/xml';
         } else if (request.body.type === 'graphql' && content) {
           const payload: Record<string, any> = { query: content };
           if (request.body.graphqlVariables) {
@@ -565,7 +566,7 @@ export class CollectionRunnerService {
             payload.operationName = request.body.graphqlOperationName;
           }
           config.data = payload;
-          headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+          if (!hasHeader(headers, 'Content-Type')) headers['Content-Type'] = 'application/json';
         } else if (request.body.type === 'x-www-form-urlencoded' && content) {
           try {
             const formItems = JSON.parse(content);
@@ -576,7 +577,7 @@ export class CollectionRunnerService {
               }
             }
             config.data = formData.toString();
-            headers['Content-Type'] = headers['Content-Type'] || 'application/x-www-form-urlencoded';
+            if (!hasHeader(headers, 'Content-Type')) headers['Content-Type'] = 'application/x-www-form-urlencoded';
           } catch {
             config.data = content;
           }
@@ -662,8 +663,9 @@ export class CollectionRunnerService {
         const cookies = await this.cookieContext.getCookiesForUrl(url);
         if (cookies.length > 0) {
           const cookieStr = cookies.map(c => `${c.name}=${c.value}`).join('; ');
-          config.headers['Cookie'] = config.headers['Cookie']
-            ? config.headers['Cookie'] + '; ' + cookieStr
+          const cookieKey = findHeaderKey(config.headers, 'Cookie') ?? 'Cookie';
+          config.headers[cookieKey] = config.headers[cookieKey]
+            ? config.headers[cookieKey] + '; ' + cookieStr
             : cookieStr;
         }
       } catch { /* cookie injection is best-effort */ }

@@ -4,7 +4,7 @@ import {
   executeRequest, evaluateAssertions, resolveRequestWithInheritance,
   parseDigestChallenge, computeDigestAuth, resolveInheritedAssertions, deduplicateAssertions,
 } from '@nouto/core/services';
-import { categorizeError, describeError } from '@nouto/core';
+import { categorizeError, describeError, hasHeader } from '@nouto/core';
 import type { CookieJarService } from '@nouto/core/services';
 import type { TimelineEvent, ConnectionMode } from '../../services/types';
 import type { IPanelContext, PanelInfo } from './PanelTypes';
@@ -160,7 +160,7 @@ export class RequestExecutor {
 
       // Auto-inject cookies from cookie jar
       const cookieHeader = await this.cookieJarService.buildCookieHeader(config.url);
-      if (cookieHeader && !headers['Cookie'] && !headers['cookie']) {
+      if (cookieHeader && !hasHeader(headers, 'Cookie')) {
         headers['Cookie'] = cookieHeader;
       }
 

@@ -7,7 +7,7 @@ use crate::models::types::{
     AuthState, AuthType, CollectionRunConfig, CollectionRunRequestResult, CollectionRunResult,
     HttpMethod, KeyValue,
 };
-use crate::services::http_client::{HttpClient, HttpRequestConfig};
+use crate::services::http_client::{set_default_header, HttpClient, HttpRequestConfig};
 use crate::services::runner_history::RunnerHistory as RunnerHistorySvc;
 use crate::services::storage::{ProjectStorageService, StorageService};
 use serde::{Deserialize, Serialize};
@@ -1252,9 +1252,11 @@ async fn execute_request_from_json(
         match btype {
             "json" => {
                 if let Some(c) = &content {
-                    headers_map
-                        .entry("Content-Type".to_string())
-                        .or_insert("application/json".to_string());
+                    set_default_header(
+                        &mut headers_map,
+                        "Content-Type",
+                        "application/json".to_string(),
+                    );
                     (Some(c.clone()), "json".to_string())
                 } else {
                     (None, "none".to_string())
@@ -1262,9 +1264,7 @@ async fn execute_request_from_json(
             }
             "text" => {
                 if let Some(c) = &content {
-                    headers_map
-                        .entry("Content-Type".to_string())
-                        .or_insert("text/plain".to_string());
+                    set_default_header(&mut headers_map, "Content-Type", "text/plain".to_string());
                     (Some(c.clone()), "text".to_string())
                 } else {
                     (None, "none".to_string())
@@ -1272,9 +1272,11 @@ async fn execute_request_from_json(
             }
             "xml" => {
                 if let Some(c) = &content {
-                    headers_map
-                        .entry("Content-Type".to_string())
-                        .or_insert("application/xml".to_string());
+                    set_default_header(
+                        &mut headers_map,
+                        "Content-Type",
+                        "application/xml".to_string(),
+                    );
                     (Some(c.clone()), "xml".to_string())
                 } else {
                     (None, "none".to_string())
@@ -1282,9 +1284,11 @@ async fn execute_request_from_json(
             }
             "x-www-form-urlencoded" => {
                 if let Some(c) = &content {
-                    headers_map
-                        .entry("Content-Type".to_string())
-                        .or_insert("application/x-www-form-urlencoded".to_string());
+                    set_default_header(
+                        &mut headers_map,
+                        "Content-Type",
+                        "application/x-www-form-urlencoded".to_string(),
+                    );
                     (Some(c.clone()), "x-www-form-urlencoded".to_string())
                 } else {
                     (None, "none".to_string())
@@ -1303,9 +1307,11 @@ async fn execute_request_from_json(
                             payload["operationName"] = Value::String(op.to_string());
                         }
                     }
-                    headers_map
-                        .entry("Content-Type".to_string())
-                        .or_insert("application/json".to_string());
+                    set_default_header(
+                        &mut headers_map,
+                        "Content-Type",
+                        "application/json".to_string(),
+                    );
                     (Some(payload.to_string()), "json".to_string())
                 } else {
                     (None, "none".to_string())

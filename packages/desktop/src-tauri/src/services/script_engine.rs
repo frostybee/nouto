@@ -485,10 +485,15 @@ impl ScriptEngine {
                         _ => client.get(url),
                     };
 
-                    // Headers
+                    // Headers. When `auth` will add an Authorization header, a
+                    // hand-written one is left out so only one is sent.
+                    let auth_sets_authorization = send_request_auth_sets_authorization(&config);
                     if let Some(headers) = config["headers"].as_object() {
                         for (k, v) in headers {
                             let name = k.trim();
+                            if auth_sets_authorization && name.eq_ignore_ascii_case("authorization") {
+                                continue;
+                            }
                             if let (false, Some(val)) = (name.is_empty(), v.as_str()) {
                                 builder = builder.header(name, val.trim());
                             }
@@ -1005,9 +1010,47 @@ var assert = {
 };
 "#;
 
+/// Whether the `auth` option of an `nt.sendRequest` config produces an
+/// Authorization header: a bearer type with a token, or any other type with a username.
+fn send_request_auth_sets_authorization(config: &serde_json::Value) -> bool {
+    let Some(auth) = config["auth"].as_object() else {
+        return false;
+    };
+    let non_empty = |key: &str| {
+        auth.get(key)
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty())
+    };
+    if auth.get("type").and_then(|v| v.as_str()) == Some("bearer") {
+        non_empty("token")
+    } else {
+        non_empty("username")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn send_request_auth_sets_authorization_only_when_it_has_credentials() {
+        use serde_json::json;
+        let sets = send_request_auth_sets_authorization;
+        assert!(sets(&json!({ "auth": { "type": "bearer", "token": "t" } })));
+        assert!(sets(
+            &json!({ "auth": { "username": "u", "password": "p" } })
+        ));
+        assert!(sets(
+            &json!({ "auth": { "type": "basic", "username": "u" } })
+        ));
+        assert!(!sets(&json!({ "auth": { "type": "bearer", "token": "" } })));
+        assert!(!sets(
+            &json!({ "auth": { "type": "basic", "username": "" } })
+        ));
+        assert!(!sets(
+            &json!({ "headers": { "Authorization": "Bearer x" } })
+        ));
+    }
 
     fn empty_context() -> ScriptContext {
         ScriptContext {

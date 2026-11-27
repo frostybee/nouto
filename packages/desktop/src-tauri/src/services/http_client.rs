@@ -559,11 +559,17 @@ impl HttpClient {
         let mut builder = client.request(method, &url);
 
         // Add headers
-        let (with_headers, has_user_agent) = apply_user_headers(builder, &config.headers);
+        // Configured auth replaces a hand-typed Authorization header. reqwest appends,
+        // so leaving the user's in place would send both.
+        let auth_sets_authorization = (config.auth_username.is_some()
+            && config.auth_password.is_some())
+            || (config.auth_username.is_none() && config.bearer_token.is_some());
+        let (with_headers, user_headers) =
+            apply_user_headers(builder, &config.headers, auth_sets_authorization);
         builder = with_headers;
 
         // Set default User-Agent if not provided by the user
-        if !has_user_agent {
+        if !user_headers.user_agent {
             builder = builder.header("User-Agent", "Nouto");
         }
 
@@ -585,21 +591,14 @@ impl HttpClient {
         } else if let Some(body_str) = &config.body {
             if !body_str.is_empty() {
                 match config.body_type.as_str() {
-                    "json" => {
-                        builder = builder.header("Content-Type", "application/json");
-                        builder = builder.body(body_str.clone());
-                    }
-                    "text" => {
-                        builder = builder.header("Content-Type", "text/plain");
-                        builder = builder.body(body_str.clone());
-                    }
-                    "xml" => {
-                        builder = builder.header("Content-Type", "application/xml");
-                        builder = builder.body(body_str.clone());
-                    }
-                    "x-www-form-urlencoded" => {
-                        builder =
-                            builder.header("Content-Type", "application/x-www-form-urlencoded");
+                    "json" | "text" | "xml" | "x-www-form-urlencoded" => {
+                        // reqwest appends headers, so adding a default next to the
+                        // user's Content-Type would send two of them.
+                        if !user_headers.content_type {
+                            if let Some(ct) = default_body_content_type(&config.body_type) {
+                                builder = builder.header("Content-Type", ct);
+                            }
+                        }
                         builder = builder.body(body_str.clone());
                     }
                     "form-data" => {
@@ -815,26 +814,74 @@ fn parse_response_body(bytes: &[u8], content_type: Option<&str>) -> (Value, Cont
     (Value::String(text.to_string()), ContentCategory::Text)
 }
 
-/// Convert HTTP status code to text description
-/// Adds the enabled headers, trimmed, and reports whether one was User-Agent.
+/// Inserts `name: value` unless the map already has that header in any letter case.
+/// Header names are case-insensitive, so a user's `content-type` must win over a default.
+pub fn set_default_header(headers: &mut HashMap<String, String>, name: &str, value: String) {
+    if !headers.keys().any(|k| k.trim().eq_ignore_ascii_case(name)) {
+        headers.insert(name.to_string(), value);
+    }
+}
+
+/// Sets a request header, removing any existing entry with the same name in any
+/// letter case first. reqwest appends headers, so pushing a second `Authorization`
+/// next to the user's would send both.
+pub fn replace_header(headers: &mut Vec<KeyValue>, name: &str, value: String) {
+    headers.retain(|h| !h.key.trim().eq_ignore_ascii_case(name));
+    headers.push(KeyValue {
+        id: String::new(),
+        key: name.to_string(),
+        value,
+        enabled: true,
+        ..Default::default()
+    });
+}
+
+/// Which headers the user supplied that the client would otherwise default.
+#[derive(Debug, Default, PartialEq)]
+struct UserHeaderFlags {
+    user_agent: bool,
+    content_type: bool,
+}
+
+/// Adds the enabled headers, trimmed, and reports whether User-Agent or
+/// Content-Type was among them. With `skip_authorization`, Authorization headers
+/// are left out because configured auth will add its own.
 /// Surrounding whitespace is not part of a field value and makes a name invalid.
 fn apply_user_headers(
     mut builder: reqwest::RequestBuilder,
     headers: &[KeyValue],
-) -> (reqwest::RequestBuilder, bool) {
-    let mut has_user_agent = false;
+    skip_authorization: bool,
+) -> (reqwest::RequestBuilder, UserHeaderFlags) {
+    let mut flags = UserHeaderFlags::default();
     for kv in headers {
         let name = kv.key.trim();
         if kv.enabled && !name.is_empty() {
+            if skip_authorization && name.eq_ignore_ascii_case("authorization") {
+                continue;
+            }
             if name.eq_ignore_ascii_case("user-agent") {
-                has_user_agent = true;
+                flags.user_agent = true;
+            } else if name.eq_ignore_ascii_case("content-type") {
+                flags.content_type = true;
             }
             builder = builder.header(name, kv.value.trim());
         }
     }
-    (builder, has_user_agent)
+    (builder, flags)
 }
 
+/// Content-Type to add for a text body type when the user didn't set one.
+fn default_body_content_type(body_type: &str) -> Option<&'static str> {
+    match body_type {
+        "json" => Some("application/json"),
+        "text" => Some("text/plain"),
+        "xml" => Some("application/xml"),
+        "x-www-form-urlencoded" => Some("application/x-www-form-urlencoded"),
+        _ => None,
+    }
+}
+
+/// Convert HTTP status code to text description
 fn status_code_to_text(status: StatusCode) -> String {
     status.canonical_reason().unwrap_or("Unknown").to_string()
 }
@@ -862,13 +909,158 @@ mod tests {
             header("   ", "dropped"),
         ];
 
-        let (builder, has_user_agent) =
-            apply_user_headers(Client::new().get("http://example.com"), &headers);
+        let (builder, flags) =
+            apply_user_headers(Client::new().get("http://example.com"), &headers, false);
         let request = builder.build().unwrap();
 
-        assert!(has_user_agent);
+        assert!(flags.user_agent);
+        assert!(!flags.content_type);
         assert_eq!(request.headers().len(), 2);
         assert_eq!(request.headers()["accept"], "application/json");
+    }
+
+    #[test]
+    fn user_content_type_is_detected_in_any_case() {
+        let headers = vec![header("content-type", "application/yaml")];
+        let (_, flags) =
+            apply_user_headers(Client::new().get("http://example.com"), &headers, false);
+        assert!(flags.content_type);
+    }
+
+    // --- Content-Type defaults ---
+
+    #[test]
+    fn set_default_header_respects_existing_header_in_any_case() {
+        let mut map = HashMap::new();
+        map.insert("content-type".to_string(), "application/yaml".to_string());
+        set_default_header(&mut map, "Content-Type", "text/plain".to_string());
+        assert_eq!(map.len(), 1);
+        assert_eq!(map["content-type"], "application/yaml");
+
+        let mut empty = HashMap::new();
+        set_default_header(&mut empty, "Content-Type", "text/plain".to_string());
+        assert_eq!(empty["Content-Type"], "text/plain");
+    }
+
+    fn text_body_config(headers: Vec<KeyValue>) -> HttpRequestConfig {
+        HttpRequestConfig {
+            method: HttpMethod("POST".to_string()),
+            url: "http://example.com".to_string(),
+            headers,
+            params: vec![],
+            body: Some("name: Alice".to_string()),
+            body_bytes: None,
+            body_type: "text".to_string(),
+            timeout_ms: 0,
+            auth_username: None,
+            auth_password: None,
+            bearer_token: None,
+            ssl: None,
+            proxy: None,
+            follow_redirects: true,
+            max_redirects: 10,
+        }
+    }
+
+    fn content_types(request: &Request) -> Vec<String> {
+        request
+            .headers()
+            .get_all(reqwest::header::CONTENT_TYPE)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn user_content_type_is_sent_once() {
+        let client = HttpClient::new().unwrap();
+        for name in ["Content-Type", "content-type", "CONTENT-TYPE"] {
+            let config = text_body_config(vec![header(name, "application/yaml")]);
+            let request = client
+                .build_request_with_client(&Client::new(), &config)
+                .unwrap();
+            assert_eq!(
+                content_types(&request),
+                vec!["application/yaml"],
+                "{}",
+                name
+            );
+        }
+    }
+
+    fn authorizations(request: &Request) -> Vec<String> {
+        request
+            .headers()
+            .get_all(reqwest::header::AUTHORIZATION)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn bearer_auth_replaces_user_authorization_header() {
+        let client = HttpClient::new().unwrap();
+        for name in ["Authorization", "authorization"] {
+            let mut config = text_body_config(vec![header(name, "Bearer typed")]);
+            config.bearer_token = Some("token123".to_string());
+            let request = client
+                .build_request_with_client(&Client::new(), &config)
+                .unwrap();
+            assert_eq!(
+                authorizations(&request),
+                vec!["Bearer token123"],
+                "{}",
+                name
+            );
+        }
+    }
+
+    #[test]
+    fn basic_auth_replaces_user_authorization_header() {
+        let client = HttpClient::new().unwrap();
+        let mut config = text_body_config(vec![header("authorization", "Bearer typed")]);
+        config.auth_username = Some("user".to_string());
+        config.auth_password = Some("pass".to_string());
+        let request = client
+            .build_request_with_client(&Client::new(), &config)
+            .unwrap();
+        let values = authorizations(&request);
+        assert_eq!(values.len(), 1);
+        assert!(values[0].starts_with("Basic "), "{}", values[0]);
+    }
+
+    #[test]
+    fn user_authorization_header_is_kept_without_configured_auth() {
+        let client = HttpClient::new().unwrap();
+        let config = text_body_config(vec![header("authorization", "Bearer typed")]);
+        let request = client
+            .build_request_with_client(&Client::new(), &config)
+            .unwrap();
+        assert_eq!(authorizations(&request), vec!["Bearer typed"]);
+    }
+
+    #[test]
+    fn replace_header_drops_every_spelling_then_adds_one() {
+        let mut headers = vec![
+            header("authorization", "old"),
+            header("AUTHORIZATION", "older"),
+            header("Accept", "*/*"),
+        ];
+        replace_header(&mut headers, "Authorization", "new".to_string());
+        assert_eq!(headers.len(), 2);
+        assert_eq!(headers[0].key, "Accept");
+        assert_eq!(headers[1].key, "Authorization");
+        assert_eq!(headers[1].value, "new");
+        assert!(headers[1].enabled);
+    }
+
+    #[test]
+    fn body_type_default_content_type_is_used_when_none_set() {
+        let client = HttpClient::new().unwrap();
+        let request = client
+            .build_request_with_client(&Client::new(), &text_body_config(vec![]))
+            .unwrap();
+        assert_eq!(content_types(&request), vec!["text/plain"]);
     }
 
     #[test]

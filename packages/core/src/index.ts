@@ -14,6 +14,7 @@ export * from './utils/url-params';
 export * from './utils/validation';
 export * from './utils/json';
 export * from './utils/set-cookie';
+export * from './utils/headers';
 
 // Codegen
 export * from './codegen';

@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { hasHeader } from '@nouto/core';
 import type { FileService } from '../../services/FileService';
 
 export interface BodyBuildResult {
@@ -23,12 +24,12 @@ export class RequestBodyBuilder {
     }
 
     if (body.type === 'text' && body.content) {
-      if (!headers['Content-Type']) headerUpdates['Content-Type'] = 'text/plain';
+      if (!hasHeader(headers, 'Content-Type')) headerUpdates['Content-Type'] = 'text/plain';
       return { data: body.content, headerUpdates };
     }
 
     if (body.type === 'xml' && body.content) {
-      if (!headers['Content-Type']) headerUpdates['Content-Type'] = 'application/xml';
+      if (!hasHeader(headers, 'Content-Type')) headerUpdates['Content-Type'] = 'application/xml';
       return { data: body.content, headerUpdates };
     }
 
@@ -59,10 +60,10 @@ export class RequestBodyBuilder {
     const headerUpdates: Record<string, string> = {};
     try {
       const data = JSON.parse(content);
-      if (!headers['Content-Type']) headerUpdates['Content-Type'] = 'application/json';
+      if (!hasHeader(headers, 'Content-Type')) headerUpdates['Content-Type'] = 'application/json';
       return { data, headerUpdates };
     } catch {
-      if (!headers['Content-Type']) headerUpdates['Content-Type'] = 'text/plain';
+      if (!hasHeader(headers, 'Content-Type')) headerUpdates['Content-Type'] = 'text/plain';
       return { data: content, headerUpdates };
     }
   }
@@ -77,7 +78,7 @@ export class RequestBodyBuilder {
           formData.append(item.key, item.value || '');
         }
       }
-      if (!headers['Content-Type']) headerUpdates['Content-Type'] = 'application/x-www-form-urlencoded';
+      if (!hasHeader(headers, 'Content-Type')) headerUpdates['Content-Type'] = 'application/x-www-form-urlencoded';
       return { data: formData.toString(), headerUpdates };
     } catch {
       return {
@@ -136,7 +137,7 @@ export class RequestBodyBuilder {
     if (body.graphqlOperationName) {
       payload.operationName = body.graphqlOperationName;
     }
-    if (!headers['Content-Type']) headerUpdates['Content-Type'] = 'application/json';
+    if (!hasHeader(headers, 'Content-Type')) headerUpdates['Content-Type'] = 'application/json';
     return { data: payload, headerUpdates };
   }
 
@@ -145,7 +146,7 @@ export class RequestBodyBuilder {
     const filePath = body.content;
     if (this.fileService.fileExists(filePath)) {
       const data = this.fileService.readFileAsBuffer(filePath);
-      if (!headers['Content-Type']) {
+      if (!hasHeader(headers, 'Content-Type')) {
         headerUpdates['Content-Type'] = body.fileMimeType || 'application/octet-stream';
       }
       return { data, headerUpdates };

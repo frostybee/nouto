@@ -1,5 +1,5 @@
 import type { CookieContext, ScriptCookie } from '@nouto/core/services';
-import { splitSetCookieHeader } from '@nouto/core';
+import { findHeaderKey, splitSetCookieHeader } from '@nouto/core';
 
 export class CliCookieContext implements CookieContext {
   private cookies: ScriptCookie[] = [];
@@ -56,7 +56,8 @@ export class CliCookieContext implements CookieContext {
 
     if (matching.length > 0) {
       const cookieStr = matching.map(c => `${c.name}=${c.value}`).join('; ');
-      headers['Cookie'] = headers['Cookie'] ? headers['Cookie'] + '; ' + cookieStr : cookieStr;
+      const cookieKey = findHeaderKey(headers, 'Cookie') ?? 'Cookie';
+      headers[cookieKey] = headers[cookieKey] ? headers[cookieKey] + '; ' + cookieStr : cookieStr;
     }
   }
 

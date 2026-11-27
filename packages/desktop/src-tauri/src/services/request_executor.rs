@@ -1,6 +1,6 @@
 use crate::models::types::{AuthState, AuthType, HttpMethod, KeyValue, ResponseData};
 use crate::services::assertions::evaluate_assertions;
-use crate::services::http_client::{HttpClient, HttpRequestConfig};
+use crate::services::http_client::{replace_header, HttpClient, HttpRequestConfig};
 use crate::services::oauth_refresh::refresh_oauth_token;
 use chrono::Utc;
 use serde_json::Value;
@@ -333,35 +333,15 @@ pub fn spawn_request_execution(
                 aws_params,
             ) {
                 Ok(signed) => {
-                    config.headers.push(KeyValue {
-                        id: String::new(),
-                        key: "Authorization".to_string(),
-                        value: signed.authorization,
-                        enabled: true,
-                        ..Default::default()
-                    });
-                    config.headers.push(KeyValue {
-                        id: String::new(),
-                        key: "x-amz-date".to_string(),
-                        value: signed.x_amz_date,
-                        enabled: true,
-                        ..Default::default()
-                    });
-                    config.headers.push(KeyValue {
-                        id: String::new(),
-                        key: "x-amz-content-sha256".to_string(),
-                        value: signed.x_amz_content_sha256,
-                        enabled: true,
-                        ..Default::default()
-                    });
+                    replace_header(&mut config.headers, "Authorization", signed.authorization);
+                    replace_header(&mut config.headers, "x-amz-date", signed.x_amz_date);
+                    replace_header(
+                        &mut config.headers,
+                        "x-amz-content-sha256",
+                        signed.x_amz_content_sha256,
+                    );
                     if let Some(token) = signed.x_amz_security_token {
-                        config.headers.push(KeyValue {
-                            id: String::new(),
-                            key: "x-amz-security-token".to_string(),
-                            value: token,
-                            enabled: true,
-                            ..Default::default()
-                        });
+                        replace_header(&mut config.headers, "x-amz-security-token", token);
                     }
                 }
                 Err(e) => {
@@ -380,13 +360,11 @@ pub fn spawn_request_execution(
         // NTLM Type 1
         if ntlm_auth.is_some() {
             let type1_msg = crate::services::ntlm_auth::create_type1_message();
-            config.headers.push(KeyValue {
-                id: String::new(),
-                key: "Authorization".to_string(),
-                value: crate::services::ntlm_auth::encode_authorization(&type1_msg),
-                enabled: true,
-                ..Default::default()
-            });
+            replace_header(
+                &mut config.headers,
+                "Authorization",
+                crate::services::ntlm_auth::encode_authorization(&type1_msg),
+            );
         }
 
         // Create HTTP client
@@ -452,13 +430,7 @@ pub fn spawn_request_execution(
                                 &challenge,
                             );
                             let mut retry_config = config.clone();
-                            retry_config.headers.push(KeyValue {
-                                id: String::new(),
-                                key: "Authorization".to_string(),
-                                value: auth_header,
-                                enabled: true,
-                                ..Default::default()
-                            });
+                            replace_header(&mut retry_config.headers, "Authorization", auth_header);
                             let no_progress = |_loaded: usize, _total: Option<u64>| {};
                             match client.execute(retry_config, Some(no_progress)).await {
                                 Ok(mut retry_response) => {
@@ -532,17 +504,11 @@ pub fn spawn_request_execution(
                                 let auth_header =
                                     crate::services::ntlm_auth::encode_authorization(&type3_msg);
                                 let mut retry_config = config.clone();
-                                retry_config.headers.retain(|h| {
-                                    !(h.key.eq_ignore_ascii_case("authorization")
-                                        && h.value.to_lowercase().starts_with("ntlm "))
-                                });
-                                retry_config.headers.push(KeyValue {
-                                    id: String::new(),
-                                    key: "Authorization".to_string(),
-                                    value: auth_header,
-                                    enabled: true,
-                                    ..Default::default()
-                                });
+                                replace_header(
+                                    &mut retry_config.headers,
+                                    "Authorization",
+                                    auth_header,
+                                );
                                 let no_progress = |_loaded: usize, _total: Option<u64>| {};
                                 match client.execute(retry_config, Some(no_progress)).await {
                                     Ok(mut retry_response) => {

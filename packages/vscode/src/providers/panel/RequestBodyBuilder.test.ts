@@ -123,6 +123,36 @@ describe('RequestBodyBuilder', () => {
     });
   });
 
+  // ==================== User Content-Type in any letter case ====================
+
+  describe('build() - user Content-Type in any letter case', () => {
+    it.each([
+      ['text', 'name: Alice'],
+      ['xml', '<a/>'],
+      ['json', '{"a":1}'],
+      ['json', 'not json'],
+      ['x-www-form-urlencoded', JSON.stringify([{ key: 'a', value: '1', enabled: true }])],
+    ])('keeps a lowercase content-type header for a %s body', async (type, content) => {
+      const { builder } = createBuilder();
+      const result = await builder.build(
+        { type, content },
+        { 'content-type': 'application/yaml' },
+      );
+
+      expect(result.headerUpdates['Content-Type']).toBeUndefined();
+    });
+
+    it('keeps an uppercase CONTENT-TYPE header', async () => {
+      const { builder } = createBuilder();
+      const result = await builder.build(
+        { type: 'text', content: 'name: Alice' },
+        { 'CONTENT-TYPE': 'application/yaml' },
+      );
+
+      expect(result.headerUpdates['Content-Type']).toBeUndefined();
+    });
+  });
+
   // ==================== Text body ====================
 
   describe('build() - text body', () => {

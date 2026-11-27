@@ -4,6 +4,11 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 ## [Unreleased]
 
+### Fixed
+
+- A `Content-Type` header you set is no longer replaced by the body type's default when its name is written in a different letter case, such as `content-type`. This also applies to the collection runner and benchmarks.
+- The collection runner merges cookie jar cookies into a `Cookie` header written in any letter case, such as `cookie`, instead of dropping the cookies you set.
+
 ## [1.6.9] - 2026-11-19
 
 ### Fixed
