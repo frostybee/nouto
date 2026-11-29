@@ -89,4 +89,4 @@ All commands use the same exit codes:
 | `4` | The collection file isn't valid JSON or isn't a Nouto collection, or `run` found no requests to execute, for example because `--tags` matched nothing. |
 | `5` | `benchmark` or `codegen` found no request matching `--request`. |
 | `6` | `import` couldn't detect the input format. Pass `--from` to set it. |
-| `7` | Any other error, such as a `--folder` that matches no folder, a missing data file or one that isn't `.csv` or `.json`, a malformed `--env-var` pair, a missing `codegen` option, or an unsupported `--from` or `--to` value. |
+| `7` | Any other error, such as a `--folder` that matches no folder, a missing data file or one that isn't `.csv` or `.json`, a malformed `--env-var` pair, an invalid `--expect-status` value, a missing `codegen` option, or an unsupported `--from` or `--to` value. |

@@ -592,6 +592,128 @@ describe('BenchmarkService', () => {
     });
   });
 
+  describe('run - concurrent delay and numbering', () => {
+    it('waits delayBetweenMs between chunks but not after the last one', async () => {
+      mockExecuteRequest.mockResolvedValue(makeMockResponse());
+      const delaySpy = jest.spyOn(service as any, 'delay').mockResolvedValue(undefined);
+
+      // 5 iterations with concurrency 2 → chunks of [2, 2, 1], so two gaps
+      const config = makeConfig({ iterations: 5, concurrency: 2, delayBetweenMs: 250 });
+      await service.run(makeRequest(), config, makeEnvData(), jest.fn(), jest.fn());
+
+      expect(delaySpy).toHaveBeenCalledTimes(2);
+      expect(delaySpy).toHaveBeenCalledWith(250, expect.anything());
+    });
+
+    it('numbers a rejected iteration by its position in the run', async () => {
+      const ok = (iteration: number): BenchmarkIteration => ({
+        iteration, status: 200, statusText: 'OK', duration: 1, size: 0, success: true, timestamp: 0,
+      });
+      jest.spyOn(service as any, 'executeSingle').mockImplementation(async (...args: any[]) => {
+        const iteration = args[2] as number;
+        if (iteration === 4) throw new Error('boom');
+        return ok(iteration);
+      });
+
+      const config = makeConfig({ iterations: 4, concurrency: 2, delayBetweenMs: 0 });
+      const result = await service.run(makeRequest(), config, makeEnvData(), jest.fn(), jest.fn());
+
+      expect(result.iterations.map(i => i.iteration)).toEqual([1, 2, 3, 4]);
+      expect(result.iterations[3]).toMatchObject({ status: 0, success: false, error: 'boom' });
+    });
+  });
+
+  describe('run - captured headers', () => {
+    it('records the named headers in any letter case, keyed by the name given', async () => {
+      mockExecuteRequest.mockResolvedValue(
+        makeMockResponse({ headers: { 'x-ratelimit-remaining': '2', 'content-type': 'application/json' } }),
+      );
+      const config = makeConfig({ iterations: 1, captureHeaders: ['X-RateLimit-Remaining', 'Retry-After'] });
+      const result = await service.run(makeRequest(), config, makeEnvData(), jest.fn(), jest.fn());
+
+      // Retry-After is absent from the response, so it is left out
+      expect(result.iterations[0].headers).toEqual({ 'X-RateLimit-Remaining': '2' });
+    });
+
+    it('adds no headers key when nothing is captured', async () => {
+      mockExecuteRequest.mockResolvedValue(makeMockResponse());
+      for (const captureHeaders of [undefined, []]) {
+        const result = await service.run(
+          makeRequest(), makeConfig({ iterations: 1, captureHeaders }), makeEnvData(), jest.fn(), jest.fn(),
+        );
+        expect(result.iterations[0]).not.toHaveProperty('headers');
+      }
+    });
+  });
+
+  describe('run - expected status', () => {
+    const runWithStatuses = async (statuses: number[], expectedStatus?: string) => {
+      for (const status of statuses) {
+        mockExecuteRequest.mockResolvedValueOnce(makeMockResponse({ status, statusText: String(status) }));
+      }
+      return service.run(
+        makeRequest(), makeConfig({ iterations: statuses.length, expectedStatus }), makeEnvData(), jest.fn(), jest.fn(),
+      );
+    };
+
+    it('counts an expected 429 as success', async () => {
+      const result = await runWithStatuses([200, 201, 429, 500], '2xx, 429');
+      expect(result.iterations.map(i => i.success)).toEqual([true, true, true, false]);
+      expect(result.statistics.successCount).toBe(3);
+      expect(result.statistics.failCount).toBe(1);
+    });
+
+    it('fails a status below 400 that is not expected', async () => {
+      const result = await runWithStatuses([200, 429], '429');
+      expect(result.iterations.map(i => i.success)).toEqual([false, true]);
+    });
+
+    it('never counts a transport error as success', async () => {
+      mockExecuteRequest.mockRejectedValue(new Error('Network error'));
+      const result = await service.run(
+        makeRequest(), makeConfig({ iterations: 1, expectedStatus: '2xx, 429' }), makeEnvData(), jest.fn(), jest.fn(),
+      );
+      expect(result.iterations[0]).toMatchObject({ status: 0, success: false });
+    });
+
+    it('uses the default rule for an empty or invalid spec', async () => {
+      for (const spec of ['', 'abc']) {
+        const result = await runWithStatuses([200, 429], spec);
+        expect(result.iterations.map(i => i.success)).toEqual([true, false]);
+      }
+    });
+
+    it('reports count, mean and success per status, sorted by status', async () => {
+      const result = await runWithStatuses([429, 200, 200], '2xx, 429');
+      expect(result.statistics.statusBreakdown.map(s => [s.status, s.count, s.success])).toEqual([
+        [200, 2, true],
+        [429, 1, true],
+      ]);
+    });
+  });
+
+  describe('run - API key auth', () => {
+    const auth = { type: 'apikey' as const, apiKeyName: 'X-API-Key', apiKeyValue: '{{key}}' };
+    const env = () => makeEnvData({ globalVariables: [{ key: 'key', value: 'secret', enabled: true }] });
+
+    it('sends the key as a header by default', async () => {
+      mockExecuteRequest.mockResolvedValue(makeMockResponse());
+      await service.run(makeRequest({ auth }), makeConfig({ iterations: 1 }), env(), jest.fn(), jest.fn());
+      const callConfig = mockExecuteRequest.mock.calls[0][0];
+      expect(callConfig.headers['X-API-Key']).toBe('secret');
+    });
+
+    it('sends the key as a query parameter when apiKeyIn is query', async () => {
+      mockExecuteRequest.mockResolvedValue(makeMockResponse());
+      await service.run(
+        makeRequest({ auth: { ...auth, apiKeyIn: 'query' } }), makeConfig({ iterations: 1 }), env(), jest.fn(), jest.fn(),
+      );
+      const callConfig = mockExecuteRequest.mock.calls[0][0];
+      expect(callConfig.params['X-API-Key']).toBe('secret');
+      expect(callConfig.headers['X-API-Key']).toBeUndefined();
+    });
+  });
+
   describe('variable substitution via run', () => {
     it('should substitute $uuid.v4 in URL', async () => {
       mockExecuteRequest.mockResolvedValue(makeMockResponse());

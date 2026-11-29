@@ -799,9 +799,16 @@ pub struct BenchmarkConfig {
     pub iterations: usize,
     pub concurrency: usize,
     pub delay_between_ms: i64,
+    /// Response header names to record per iteration
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture_headers: Option<Vec<String>>,
+    /// Statuses that count as success, e.g. "2xx, 429". Empty: any status below 400
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_status: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BenchmarkIteration {
     pub iteration: usize,
     pub status: i32,
@@ -811,7 +818,22 @@ pub struct BenchmarkIteration {
     pub success: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Request start, epoch ms
     pub timestamp: i64,
+    /// Captured response headers, keyed by the names in `capture_headers`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkStatusStat {
+    /// HTTP status; 0 is a transport error
+    pub status: i32,
+    pub count: usize,
+    /// Mean duration in ms of the iterations with this status
+    pub mean: f64,
+    pub success: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -831,6 +853,9 @@ pub struct BenchmarkStatistics {
     pub p99: f64,
     pub total_duration: i64,
     pub requests_per_second: f64,
+    /// One entry per status seen, sorted by status ascending
+    #[serde(default)]
+    pub status_breakdown: Vec<BenchmarkStatusStat>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

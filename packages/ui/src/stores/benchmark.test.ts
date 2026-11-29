@@ -24,7 +24,7 @@ describe('benchmark store', () => {
     benchmarkState.requestMethod = 'GET';
     benchmarkState.requestUrl = '';
     benchmarkState.collectionId = undefined;
-    benchmarkState.config = { iterations: 10, concurrency: 1, delayBetweenMs: 0 };
+    benchmarkState.config = { iterations: 10, concurrency: 1, delayBetweenMs: 0, captureHeaders: [], expectedStatus: '' };
   });
 
   describe('initial state', () => {
@@ -53,6 +53,8 @@ describe('benchmark store', () => {
         iterations: 10,
         concurrency: 1,
         delayBetweenMs: 0,
+        captureHeaders: [],
+        expectedStatus: '',
       });
     });
   });
@@ -99,6 +101,8 @@ describe('benchmark store', () => {
         iterations: 10,
         concurrency: 1,
         delayBetweenMs: 0,
+        captureHeaders: [],
+        expectedStatus: '',
       });
     });
 
@@ -186,7 +190,7 @@ describe('benchmark store', () => {
           p95: 180,
           p99: 195,
           totalDuration: 1000,
-          requestsPerSecond: 10,
+          requestsPerSecond: 10, statusBreakdown: [],
         },
         distribution: [
           { bucket: '0-100ms', count: 5 },
@@ -220,7 +224,7 @@ describe('benchmark store', () => {
       const statistics = {
         totalIterations: 3, successCount: 3, failCount: 0,
         min: 50, max: 90, mean: 70, median: 70, p50: 70, p75: 80, p90: 90, p95: 90, p99: 90,
-        totalDuration: 300, requestsPerSecond: 10,
+        totalDuration: 300, requestsPerSecond: 10, statusBreakdown: [],
       };
       setRunning();
       setCancelled();
@@ -255,6 +259,8 @@ describe('benchmark store', () => {
         iterations: 100,
         concurrency: 5,
         delayBetweenMs: 200,
+        captureHeaders: [],
+        expectedStatus: '',
       });
     });
   });

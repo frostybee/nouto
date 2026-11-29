@@ -1,7 +1,14 @@
 <script lang="ts">
+  import { elapsedMs } from '@nouto/core';
   import type { BenchmarkIteration } from '../../types';
 
-  let { iterations }: { iterations: BenchmarkIteration[] } = $props();
+  let { iterations, captureHeaders = [] }: {
+    iterations: BenchmarkIteration[];
+    captureHeaders?: string[];
+  } = $props();
+
+  // Send time of each request, as an offset from the first one
+  const elapsed = $derived(elapsedMs(iterations));
 </script>
 
 <div class="iteration-section">
@@ -11,20 +18,28 @@
       <thead>
         <tr>
           <th>#</th>
+          <th>Elapsed</th>
           <th>Status</th>
           <th>Duration</th>
           <th>Size</th>
+          {#each captureHeaders as name}
+            <th class="header-col">{name}</th>
+          {/each}
           <th>Result</th>
           <th>Error</th>
         </tr>
       </thead>
       <tbody>
-        {#each iterations as iter}
+        {#each iterations as iter, i}
           <tr class:failed={!iter.success}>
             <td class="num">{iter.iteration}</td>
+            <td class="num">+{elapsed[i]}ms</td>
             <td>{iter.status || '-'}</td>
             <td class="num">{iter.duration}ms</td>
             <td class="num">{iter.size > 0 ? `${(iter.size / 1024).toFixed(1)}KB` : '-'}</td>
+            {#each captureHeaders as name}
+              <td class="header-col">{iter.headers?.[name] ?? '-'}</td>
+            {/each}
             <td>
               <span class="badge" class:pass={iter.success} class:fail={!iter.success}>
                 {iter.success ? 'OK' : 'FAIL'}
@@ -53,7 +68,7 @@
 
   .table-container {
     max-height: 38.462rem;
-    overflow-y: auto;
+    overflow: auto;
     border: 1px solid var(--hf-panel-border);
     border-radius: 0.308rem;
   }
@@ -91,6 +106,11 @@
   .num {
     font-variant-numeric: tabular-nums;
     text-align: right;
+  }
+
+  .header-col {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 
   tr.failed {

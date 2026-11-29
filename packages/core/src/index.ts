@@ -37,3 +37,14 @@ export { inferJsonSchema, inferJsonSchemaFromSamples } from './services/openapi/
 export type { SchemaInferenceDialect, SchemaInferenceOptions } from './services/openapi/schemaInference';
 export { deriveSchemaName, classifyPathSegment } from './services/openapi/specNaming';
 export type { PathSegmentClass } from './services/openapi/specNaming';
+
+// Benchmark status helpers. Browser-safe (pure) so the Benchmark panel can
+// validate the expected-status field and compute elapsed offsets itself.
+export {
+  parseExpectedStatus,
+  isStatusSpecError,
+  pickHeaders,
+  elapsedMs,
+  computeStatusBreakdown,
+} from './services/benchmarkStatus';
+export type { StatusMatcher } from './services/benchmarkStatus';

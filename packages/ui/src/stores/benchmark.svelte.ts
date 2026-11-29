@@ -20,6 +20,8 @@ const defaultConfig: BenchmarkConfig = {
   iterations: 10,
   concurrency: 1,
   delayBetweenMs: 0,
+  captureHeaders: [],
+  expectedStatus: '',
 };
 
 export const benchmarkState = $state<BenchmarkState>({

@@ -1,6 +1,8 @@
 import { executeRequest } from './HttpClient';
 import { resolveDynamicVariable } from '../utils/dynamic-variables';
 import { hasHeader } from '../utils/headers';
+import { parseExpectedStatus, isStatusSpecError, pickHeaders, computeStatusBreakdown } from './benchmarkStatus';
+import type { StatusMatcher } from './benchmarkStatus';
 import type {
   SavedRequest,
   EnvironmentsData,
@@ -10,6 +12,12 @@ import type {
   BenchmarkResult,
   EnvironmentVariable,
 } from '../types';
+
+interface IterationOptions {
+  /** Decides success from the status; null uses the default rule (status below 400) */
+  matcher: StatusMatcher | null;
+  captureHeaders?: string[];
+}
 
 export class BenchmarkService {
   private abortController: AbortController | null = null;
@@ -28,13 +36,19 @@ export class BenchmarkService {
     const iterations: BenchmarkIteration[] = [];
     const colVars = collectionVariables || [];
     const url = this.substituteVariables(request.url, envData, colVars);
+    // An invalid spec falls back to the default rule; the UI and CLI validate before running
+    const parsedStatus = parseExpectedStatus(config.expectedStatus);
+    const opts: IterationOptions = {
+      matcher: isStatusSpecError(parsedStatus) ? null : parsedStatus,
+      captureHeaders: config.captureHeaders,
+    };
 
     if (config.concurrency <= 1) {
       // Sequential mode
       for (let i = 0; i < config.iterations; i++) {
         if (signal.aborted) break;
         onProgress(i + 1, config.iterations);
-        const result = await this.executeSingle(request, envData, i + 1, signal, colVars);
+        const result = await this.executeSingle(request, envData, i + 1, signal, colVars, opts);
         if (!result) break; // cancelled while this request was in flight
         iterations.push(result);
         onIteration(result);
@@ -52,11 +66,12 @@ export class BenchmarkService {
         const promises: Promise<BenchmarkIteration | null>[] = [];
         for (let j = 0; j < chunkSize; j++) {
           if (signal.aborted) break;
-          promises.push(this.executeSingle(request, envData, i + j + 1, signal, colVars));
+          promises.push(this.executeSingle(request, envData, i + j + 1, signal, colVars, opts));
         }
         if (promises.length === 0) break;
         const results = await Promise.allSettled(promises);
-        for (const result of results) {
+        for (let j = 0; j < results.length; j++) {
+          const result = results[j];
           completed++;
           if (result.status === 'fulfilled') {
             if (!result.value) continue; // cancelled while in flight
@@ -65,7 +80,7 @@ export class BenchmarkService {
           } else {
             // Promise rejected - record as a failed iteration
             const errorIteration: BenchmarkIteration = {
-              iteration: completed,
+              iteration: i + j + 1,
               status: 0,
               statusText: 'Error',
               duration: Date.now() - chunkStartTime,
@@ -78,6 +93,10 @@ export class BenchmarkService {
             onIteration(errorIteration);
           }
           onProgress(completed, config.iterations);
+        }
+        // Delay between chunks
+        if (config.delayBetweenMs > 0 && i + chunkSize < config.iterations && !signal.aborted) {
+          await this.delay(config.delayBetweenMs, signal);
         }
       }
     }
@@ -115,6 +134,7 @@ export class BenchmarkService {
     iteration: number,
     signal?: AbortSignal,
     collectionVariables: EnvironmentVariable[] = [],
+    opts: IterationOptions = { matcher: null },
   ): Promise<BenchmarkIteration | null> {
     const startTime = Date.now();
     try {
@@ -169,12 +189,22 @@ export class BenchmarkService {
             username: this.substituteVariables(request.auth.username, envData, collectionVariables),
             password: this.substituteVariables(request.auth.password || '', envData, collectionVariables),
           };
+        } else if (request.auth.type === 'apikey' && request.auth.apiKeyName && request.auth.apiKeyValue) {
+          const keyName = this.substituteVariables(request.auth.apiKeyName, envData, collectionVariables);
+          const keyValue = this.substituteVariables(request.auth.apiKeyValue, envData, collectionVariables);
+          if (request.auth.apiKeyIn === 'query') {
+            params[keyName] = keyValue;
+          } else {
+            headers[keyName] = keyValue;
+            requestConfig.headers = headers;
+          }
         }
       }
 
       const result = await executeRequest(requestConfig);
       const duration = Date.now() - startTime;
       const size = this.calculateSize(result.data);
+      const captured = pickHeaders(result.headers, opts.captureHeaders);
 
       return {
         iteration,
@@ -182,8 +212,9 @@ export class BenchmarkService {
         statusText: result.statusText,
         duration,
         size,
-        success: result.status < 400,
+        success: opts.matcher ? opts.matcher.matches(result.status) : result.status < 400,
         timestamp: startTime,
+        ...(captured ? { headers: captured } : {}),
       };
     } catch (error: any) {
       // A request aborted by cancel() is not a failed iteration
@@ -216,6 +247,7 @@ export class BenchmarkService {
         p50: 0, p75: 0, p90: 0, p95: 0, p99: 0,
         totalDuration,
         requestsPerSecond: 0,
+        statusBreakdown: [],
       };
     }
 
@@ -237,6 +269,7 @@ export class BenchmarkService {
       p99: this.percentile(durations, 99),
       totalDuration,
       requestsPerSecond: totalDuration > 0 ? Math.round((iterations.length / (totalDuration / 1000)) * 100) / 100 : 0,
+      statusBreakdown: computeStatusBreakdown(iterations),
     };
   }
 

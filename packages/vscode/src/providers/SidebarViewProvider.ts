@@ -1083,8 +1083,8 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     return this._specialPanelHandler.openMockServerPanel();
   }
 
-  public async _openBenchmarkPanel(requestId: string, collectionId?: string): Promise<void> {
-    return this._specialPanelHandler.openBenchmarkPanel(requestId, collectionId);
+  public async _openBenchmarkPanel(requestId: string, collectionId?: string, displayName?: string): Promise<void> {
+    return this._specialPanelHandler.openBenchmarkPanel(requestId, collectionId, displayName);
   }
 
   public async stopMockServer(): Promise<void> {

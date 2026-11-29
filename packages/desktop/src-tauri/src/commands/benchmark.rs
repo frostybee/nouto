@@ -4,7 +4,7 @@
 use crate::error::AppError;
 use crate::models::types::{
     AuthState, AuthType, BenchmarkConfig, BenchmarkIteration, BenchmarkResult, BenchmarkStatistics,
-    DistributionBucket, HttpMethod, KeyValue,
+    BenchmarkStatusStat, DistributionBucket, HttpMethod, KeyValue, ResponseData,
 };
 use crate::services::http_client::{set_default_header, HttpClient, HttpRequestConfig};
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,12 @@ pub async fn start_benchmark(
     let total_iterations = config.iterations;
     let concurrency = config.concurrency.max(1);
     let delay_ms = config.delay_between_ms;
+    // An invalid spec falls back to the default rule; the UI validates before running
+    let opts = Arc::new(IterationOptions {
+        matcher: parse_expected_status(config.expected_status.as_deref().unwrap_or(""))
+            .unwrap_or(None),
+        capture_headers: config.capture_headers.clone().unwrap_or_default(),
+    });
 
     let request_name = data.request_name.clone().unwrap_or_default();
     let request_url = data.url.clone();
@@ -78,7 +84,8 @@ pub async fn start_benchmark(
             }
         };
 
-        let started_at = chrono::Utc::now().to_rfc3339();
+        let started = chrono::Utc::now();
+        let started_at = started.to_rfc3339();
         let mut iterations: Vec<BenchmarkIteration> = Vec::new();
         let mut completed = 0usize;
 
@@ -89,34 +96,14 @@ pub async fn start_benchmark(
                     break;
                 }
 
+                let timestamp = chrono::Utc::now().timestamp_millis();
                 let start = std::time::Instant::now();
                 let result = http_client
                     .execute(http_config.clone(), None::<fn(usize, Option<u64>)>)
                     .await;
                 let duration = start.elapsed().as_millis() as i64;
 
-                let iteration = match result {
-                    Ok(response) => BenchmarkIteration {
-                        iteration: i + 1,
-                        status: response.status,
-                        status_text: response.status_text,
-                        duration,
-                        size: response.size,
-                        success: response.error.is_none() || !response.error.unwrap_or(false),
-                        error: None,
-                        timestamp: chrono::Utc::now().timestamp_millis(),
-                    },
-                    Err(e) => BenchmarkIteration {
-                        iteration: i + 1,
-                        status: 0,
-                        status_text: "Error".to_string(),
-                        duration,
-                        size: 0,
-                        success: false,
-                        error: Some(e),
-                        timestamp: chrono::Utc::now().timestamp_millis(),
-                    },
-                };
+                let iteration = build_iteration(i + 1, timestamp, duration, result, &opts);
 
                 // Emit iteration result
                 let _ = app.emit(
@@ -159,35 +146,15 @@ pub async fn start_benchmark(
                     };
                     let cfg = http_config.clone();
                     let num = iter_num;
+                    let opts = opts.clone();
 
                     handles.push(tokio::spawn(async move {
+                        let timestamp = chrono::Utc::now().timestamp_millis();
                         let start = std::time::Instant::now();
                         let result = client.execute(cfg, None::<fn(usize, Option<u64>)>).await;
                         let duration = start.elapsed().as_millis() as i64;
 
-                        match result {
-                            Ok(response) => BenchmarkIteration {
-                                iteration: num,
-                                status: response.status,
-                                status_text: response.status_text,
-                                duration,
-                                size: response.size,
-                                success: response.error.is_none()
-                                    || !response.error.unwrap_or(false),
-                                error: None,
-                                timestamp: chrono::Utc::now().timestamp_millis(),
-                            },
-                            Err(e) => BenchmarkIteration {
-                                iteration: num,
-                                status: 0,
-                                status_text: "Error".to_string(),
-                                duration,
-                                size: 0,
-                                success: false,
-                                error: Some(e),
-                                timestamp: chrono::Utc::now().timestamp_millis(),
-                            },
-                        }
+                        build_iteration(num, timestamp, duration, result, &opts)
                     }));
                 }
 
@@ -224,8 +191,10 @@ pub async fn start_benchmark(
         // A cancelled run still reports the iterations that finished
         let was_cancelled = cancelled.load(Ordering::SeqCst);
 
-        // Calculate statistics
-        let statistics = calculate_statistics(&iterations);
+        // Calculate statistics over wall-clock time, so Req/s is right for concurrent runs
+        let completed = chrono::Utc::now();
+        let wall_clock_ms = (completed - started).num_milliseconds();
+        let statistics = calculate_statistics(&iterations, wall_clock_ms);
         let distribution = calculate_distribution(&iterations);
 
         let result = BenchmarkResult {
@@ -234,7 +203,7 @@ pub async fn start_benchmark(
             method: HttpMethod(request_method),
             config,
             started_at,
-            completed_at: chrono::Utc::now().to_rfc3339(),
+            completed_at: completed.to_rfc3339(),
             statistics,
             iterations: iterations.clone(),
             distribution,
@@ -373,8 +342,149 @@ fn build_benchmark_config(data: &StartBenchmarkData) -> HttpRequestConfig {
     }
 }
 
-/// Calculate statistics from benchmark iterations
-fn calculate_statistics(iterations: &[BenchmarkIteration]) -> BenchmarkStatistics {
+/// Decides whether a status counts as success, from a spec such as "2xx, 429"
+#[derive(Debug, Clone, PartialEq)]
+struct StatusMatcher {
+    codes: Vec<i32>,
+    classes: Vec<i32>,
+}
+
+impl StatusMatcher {
+    /// Status 0 (a transport error) never matches
+    fn matches(&self, status: i32) -> bool {
+        status > 0 && (self.codes.contains(&status) || self.classes.contains(&(status / 100)))
+    }
+}
+
+/// Parse an expected-status spec. Mirrors `parseExpectedStatus` in @nouto/core.
+/// Accepts comma-separated exact codes (100 to 599) and classes (1xx to 5xx).
+/// An empty spec returns `Ok(None)`, which means "use the default rule".
+fn parse_expected_status(spec: &str) -> Result<Option<StatusMatcher>, String> {
+    let mut matcher = StatusMatcher {
+        codes: Vec::new(),
+        classes: Vec::new(),
+    };
+    for raw in spec.split(',') {
+        let part = raw.trim().to_ascii_lowercase();
+        if part.is_empty() {
+            continue;
+        }
+        let bytes = part.as_bytes();
+        let class_digit = bytes.len() == 3 && (b'1'..=b'5').contains(&bytes[0]);
+        if class_digit && &part[1..] == "xx" {
+            matcher.classes.push((bytes[0] - b'0') as i32);
+        } else if class_digit && bytes[1..].iter().all(|b| b.is_ascii_digit()) {
+            matcher
+                .codes
+                .push(part.parse::<i32>().map_err(|e| e.to_string())?);
+        } else {
+            return Err(format!(
+                "\"{}\" is not a status code (429) or a class (2xx)",
+                part
+            ));
+        }
+    }
+    if matcher.codes.is_empty() && matcher.classes.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(matcher))
+}
+
+/// Per-run settings applied to every iteration
+struct IterationOptions {
+    /// None uses the default rule: no transport error and a status below 400
+    matcher: Option<StatusMatcher>,
+    capture_headers: Vec<String>,
+}
+
+/// Pick the named response headers, matching names in any letter case.
+/// Keys in the result are the names as given. Returns None when nothing is captured.
+fn pick_headers(
+    all: &HashMap<String, String>,
+    names: &[String],
+) -> Option<HashMap<String, String>> {
+    if names.is_empty() {
+        return None;
+    }
+    let mut picked = HashMap::new();
+    for name in names {
+        if let Some((_, value)) = all
+            .iter()
+            .find(|(k, _)| k.trim().eq_ignore_ascii_case(name))
+        {
+            picked.insert(name.clone(), value.clone());
+        }
+    }
+    Some(picked)
+}
+
+/// Turn one request outcome into a benchmark iteration
+fn build_iteration(
+    iteration: usize,
+    timestamp: i64,
+    duration: i64,
+    result: Result<ResponseData, String>,
+    opts: &IterationOptions,
+) -> BenchmarkIteration {
+    match result {
+        Ok(response) => {
+            let success = match &opts.matcher {
+                Some(m) => m.matches(response.status),
+                None => !response.error.unwrap_or(false),
+            };
+            BenchmarkIteration {
+                iteration,
+                status: response.status,
+                status_text: response.status_text,
+                duration,
+                size: response.size,
+                success,
+                error: None,
+                timestamp,
+                headers: pick_headers(&response.headers, &opts.capture_headers),
+            }
+        }
+        Err(e) => BenchmarkIteration {
+            iteration,
+            status: 0,
+            status_text: "Error".to_string(),
+            duration,
+            size: 0,
+            success: false,
+            error: Some(e),
+            timestamp,
+            headers: None,
+        },
+    }
+}
+
+/// Count and mean duration per status, sorted by status ascending
+fn calculate_status_breakdown(iterations: &[BenchmarkIteration]) -> Vec<BenchmarkStatusStat> {
+    // status -> (count, duration sum, success of the first iteration seen)
+    let mut by_status: std::collections::BTreeMap<i32, (usize, i64, bool)> =
+        std::collections::BTreeMap::new();
+    for it in iterations {
+        let entry = by_status.entry(it.status).or_insert((0, 0, it.success));
+        entry.0 += 1;
+        entry.1 += it.duration;
+    }
+    by_status
+        .into_iter()
+        .map(|(status, (count, sum, success))| BenchmarkStatusStat {
+            status,
+            count,
+            mean: ((sum as f64 / count as f64) * 100.0).round() / 100.0,
+            success,
+        })
+        .collect()
+}
+
+/// Calculate statistics from benchmark iterations.
+/// `wall_clock_ms` is the time from the start of the run to its end.
+fn calculate_statistics(
+    iterations: &[BenchmarkIteration],
+    wall_clock_ms: i64,
+) -> BenchmarkStatistics {
     if iterations.is_empty() {
         return BenchmarkStatistics {
             total_iterations: 0,
@@ -389,8 +499,9 @@ fn calculate_statistics(iterations: &[BenchmarkIteration]) -> BenchmarkStatistic
             p90: 0.0,
             p95: 0.0,
             p99: 0.0,
-            total_duration: 0,
+            total_duration: wall_clock_ms,
             requests_per_second: 0.0,
+            status_breakdown: Vec::new(),
         };
     }
 
@@ -401,7 +512,7 @@ fn calculate_statistics(iterations: &[BenchmarkIteration]) -> BenchmarkStatistic
     let success_count = iterations.iter().filter(|i| i.success).count();
     let fail_count = total - success_count;
     let sum: f64 = durations.iter().sum();
-    let total_duration = sum as i64;
+    let total_duration = wall_clock_ms;
 
     let min = durations.first().copied().unwrap_or(0.0);
     let max = durations.last().copied().unwrap_or(0.0);
@@ -434,6 +545,7 @@ fn calculate_statistics(iterations: &[BenchmarkIteration]) -> BenchmarkStatistic
         p99: percentile(99.0),
         total_duration,
         requests_per_second: rps,
+        status_breakdown: calculate_status_breakdown(iterations),
     }
 }
 
@@ -478,4 +590,114 @@ fn calculate_distribution(iterations: &[BenchmarkIteration]) -> Vec<Distribution
     }
 
     buckets
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn iteration(status: i32, duration: i64, success: bool) -> BenchmarkIteration {
+        BenchmarkIteration {
+            iteration: 1,
+            status,
+            status_text: String::new(),
+            duration,
+            size: 0,
+            success,
+            error: None,
+            timestamp: 0,
+            headers: None,
+        }
+    }
+
+    fn matcher(spec: &str) -> StatusMatcher {
+        parse_expected_status(spec)
+            .expect("valid spec")
+            .expect("non-empty spec")
+    }
+
+    #[test]
+    fn empty_spec_means_default_rule() {
+        assert_eq!(parse_expected_status(""), Ok(None));
+        assert_eq!(parse_expected_status("  , "), Ok(None));
+    }
+
+    #[test]
+    fn matches_exact_codes_and_classes() {
+        let m = matcher(" 2XX , 429 ,");
+        assert!(m.matches(200));
+        assert!(m.matches(204));
+        assert!(m.matches(429));
+        assert!(!m.matches(301));
+        assert!(!m.matches(500));
+    }
+
+    #[test]
+    fn never_matches_a_transport_error() {
+        assert!(!matcher("2xx, 429").matches(0));
+    }
+
+    #[test]
+    fn rejects_invalid_entries() {
+        for spec in ["abc", "6xx", "99", "0", "4x", "2xx; 429"] {
+            assert!(
+                parse_expected_status(spec).is_err(),
+                "{spec} should be invalid"
+            );
+        }
+        assert_eq!(
+            parse_expected_status("2xx, nope"),
+            Err("\"nope\" is not a status code (429) or a class (2xx)".to_string())
+        );
+    }
+
+    #[test]
+    fn picks_headers_in_any_letter_case() {
+        let mut all = HashMap::new();
+        all.insert("x-ratelimit-remaining".to_string(), "2".to_string());
+        let names = vec![
+            "X-RateLimit-Remaining".to_string(),
+            "Retry-After".to_string(),
+        ];
+
+        let picked = pick_headers(&all, &names).expect("headers are captured");
+        assert_eq!(picked.get("X-RateLimit-Remaining"), Some(&"2".to_string()));
+        assert!(!picked.contains_key("Retry-After"));
+        assert!(pick_headers(&all, &[]).is_none());
+    }
+
+    #[test]
+    fn status_breakdown_groups_and_sorts() {
+        let iterations = vec![
+            iteration(429, 5, true),
+            iteration(200, 40, true),
+            iteration(0, 30000, false),
+            iteration(200, 43, true),
+            iteration(429, 8, true),
+        ];
+        let stat = |status, count, mean, success| BenchmarkStatusStat {
+            status,
+            count,
+            mean,
+            success,
+        };
+        assert_eq!(
+            calculate_status_breakdown(&iterations),
+            vec![
+                stat(0, 1, 30000.0, false),
+                stat(200, 2, 41.5, true),
+                stat(429, 2, 6.5, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn requests_per_second_uses_wall_clock_time() {
+        // Four 100ms requests that ran two at a time took 200ms, not 400ms
+        let iterations: Vec<_> = (0..4).map(|_| iteration(200, 100, true)).collect();
+        let stats = calculate_statistics(&iterations, 200);
+        assert_eq!(stats.total_duration, 200);
+        assert_eq!(stats.requests_per_second, 20.0);
+        assert_eq!(stats.status_breakdown.len(), 1);
+    }
 }

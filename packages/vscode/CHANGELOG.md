@@ -4,6 +4,17 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 ## [Unreleased]
 
+### Added
+
+- Benchmarks show one column per response header listed in **Capture headers**, such as `X-RateLimit-Remaining`, and an **Elapsed** column with the time each request was sent. Both are included in the CSV export.
+- Benchmark results show how many responses returned each status code and their mean response time. **Expected status** sets which statuses count as success, so a run that expects `429` responses can pass.
+
+### Fixed
+
+- The Benchmark tab title and header match the request tab the benchmark was opened from, instead of the name the request had when it was first saved. A benchmark also sends the request as last saved, not as it was when the panel opened.
+- Benchmarks send API Key auth, and the auth and headers a request inherits from its folder or collection.
+- **Delay between (ms)** applies between batches when **Concurrency** is above 1. Before, the field was hidden and the delay was ignored.
+
 ## [1.6.10] - 2026-11-26
 
 ### Fixed

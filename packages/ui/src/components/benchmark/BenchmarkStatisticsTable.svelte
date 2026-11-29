@@ -7,6 +7,9 @@
     if (ms < 1) return '<1ms';
     return `${Math.round(ms)}ms`;
   }
+
+  // Results from a backend without the breakdown still render
+  const breakdown = $derived(statistics.statusBreakdown ?? []);
 </script>
 
 <div class="stats-section">
@@ -29,6 +32,24 @@
       <div class="stat-value">{statistics.requestsPerSecond.toFixed(2)}</div>
     </div>
   </div>
+
+  {#if breakdown.length > 0}
+    <div class="status-codes">
+      <span class="status-codes-label">Status codes</span>
+      {#each breakdown as stat}
+        <span
+          class="status-chip"
+          class:pass={stat.success}
+          class:fail={!stat.success}
+          title="{stat.count} {stat.count === 1 ? 'response' : 'responses'}, mean {fmt(stat.mean)}, counted as {stat.success ? 'success' : 'failure'}"
+        >
+          <span class="status-code">{stat.status === 0 ? 'Error' : stat.status}</span>
+          <span>× {stat.count}</span>
+          <span class="status-mean">{fmt(stat.mean)}</span>
+        </span>
+      {/each}
+    </div>
+  {/if}
 
   <table class="stats-table">
     <thead>
@@ -110,6 +131,50 @@
 
   .stat-card.success .stat-value { color: #49cc90; }
   .stat-card.fail .stat-value { color: #f93e3e; }
+
+  .status-codes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.615rem;
+    margin-bottom: 0.769rem;
+  }
+
+  .status-codes-label {
+    font-size: 0.846rem;
+    color: var(--hf-descriptionForeground);
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+
+  .status-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.462rem;
+    padding: 0.231rem 0.769rem;
+    border-radius: 0.231rem;
+    font-size: 0.923rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .status-chip.pass {
+    background: rgba(73, 204, 144, 0.2);
+    color: #49cc90;
+  }
+
+  .status-chip.fail {
+    background: rgba(249, 62, 62, 0.2);
+    color: #f93e3e;
+  }
+
+  .status-code {
+    font-weight: 700;
+  }
+
+  .status-mean {
+    color: var(--hf-descriptionForeground);
+    font-size: 0.846rem;
+  }
 
   .stats-table {
     width: 100%;

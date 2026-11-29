@@ -33,6 +33,14 @@ export {
 export { CollectionRunnerService } from './CollectionRunnerService';
 export { BenchmarkService } from './BenchmarkService';
 export { buildBenchmarkExport } from './BenchmarkExport';
+export {
+  parseExpectedStatus,
+  isStatusSpecError,
+  pickHeaders,
+  elapsedMs,
+  computeStatusBreakdown,
+} from './benchmarkStatus';
+export type { StatusMatcher } from './benchmarkStatus';
 export type { BenchmarkExportFormat, BenchmarkExportInput, BenchmarkExportFile } from './BenchmarkExport';
 export { RunnerExportService } from './RunnerExportService';
 export type { RunnerExportInput, RunnerExportFormat } from './RunnerExportService';

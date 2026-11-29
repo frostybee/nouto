@@ -20,9 +20,36 @@ describe('buildBenchmarkExport', () => {
     const file = buildBenchmarkExport('csv', input);
     expect(file.fileName).toBe('Get_Users_benchmark.csv');
     expect(file.content.split('\n')).toEqual([
-      '#,Status,StatusText,Duration(ms),Size,Success,Error',
-      '1,200,OK,120,42,Yes,""',
-      '2,0,Error,5,0,No,"socket ""hang up"""',
+      '#,Elapsed(ms),Status,StatusText,Duration(ms),Size,Success,Error',
+      '1,0,200,OK,120,42,Yes,""',
+      '2,1,0,Error,5,0,No,"socket ""hang up"""',
+    ]);
+  });
+
+  it('numbers rows by iteration and measures elapsed time from the earliest request', () => {
+    const file = buildBenchmarkExport('csv', {
+      ...input,
+      iterations: [
+        { iteration: 2, status: 200, statusText: 'OK', duration: 9, size: 1, success: true, timestamp: 1310 },
+        { iteration: 1, status: 200, statusText: 'OK', duration: 7, size: 1, success: true, timestamp: 1000 },
+      ],
+    });
+    expect(file.content.split('\n').slice(1)).toEqual(['2,310,200,OK,9,1,Yes,""', '1,0,200,OK,7,1,Yes,""']);
+  });
+
+  it('appends one quoted column per captured header', () => {
+    const file = buildBenchmarkExport('csv', {
+      ...input,
+      config: { ...input.config, captureHeaders: ['X-RateLimit-Remaining', 'Retry-After'] },
+      iterations: [
+        { ...iterations[0], headers: { 'X-RateLimit-Remaining': '0', 'Retry-After': '60' } },
+        { ...iterations[1] },
+      ],
+    });
+    expect(file.content.split('\n')).toEqual([
+      '#,Elapsed(ms),Status,StatusText,Duration(ms),Size,Success,Error,"X-RateLimit-Remaining","Retry-After"',
+      '1,0,200,OK,120,42,Yes,"","0","60"',
+      '2,1,0,Error,5,0,No,"socket ""hang up""","",""',
     ]);
   });
 

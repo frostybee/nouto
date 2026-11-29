@@ -1,4 +1,5 @@
 import type { BenchmarkConfig, BenchmarkIteration, BenchmarkStatistics } from '../types';
+import { elapsedMs } from './benchmarkStatus';
 
 export type BenchmarkExportFormat = 'json' | 'csv';
 
@@ -24,10 +25,15 @@ export function buildBenchmarkExport(format: BenchmarkExportFormat, input: Bench
   const baseName = (input.requestName || 'benchmark').replace(/[^a-zA-Z0-9]/g, '_');
 
   if (format === 'csv') {
-    const header = '#,Status,StatusText,Duration(ms),Size,Success,Error';
-    const rows = input.iterations.map(
-      (r, i) =>
-        `${i + 1},${r.status},${r.statusText || ''},${r.duration},${r.size},${r.success ? 'Yes' : 'No'},"${(r.error || '').replace(/"/g, '""')}"`,
+    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const captured = input.config.captureHeaders ?? [];
+    const elapsed = elapsedMs(input.iterations);
+    const header = ['#,Elapsed(ms),Status,StatusText,Duration(ms),Size,Success,Error', ...captured.map(quote)].join(',');
+    const rows = input.iterations.map((r, i) =>
+      [
+        `${r.iteration ?? i + 1},${elapsed[i]},${r.status},${r.statusText || ''},${r.duration},${r.size},${r.success ? 'Yes' : 'No'},${quote(r.error || '')}`,
+        ...captured.map((name) => quote(r.headers?.[name] ?? '')),
+      ].join(','),
     );
     return { content: [header, ...rows].join('\n'), fileName: `${baseName}_benchmark.csv` };
   }

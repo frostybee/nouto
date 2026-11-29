@@ -1,11 +1,11 @@
 ---
 title: "CLI: Benchmark"
-description: Send one saved request repeatedly from the Nouto CLI and report latency percentiles and requests per second.
+description: Send one saved request repeatedly from the Nouto CLI and report latency percentiles, requests per second, and status codes.
 sidebar:
   order: 2
 ---
 
-The `nouto benchmark` command sends one request from a collection file many times and reports its latency statistics: minimum, maximum, mean, median, and the 90th, 95th, and 99th percentiles.
+The `nouto benchmark` command sends one request from a collection file many times and reports its latency statistics: minimum, maximum, mean, median, and the 90th, 95th, and 99th percentiles. It also reports how many responses returned each status code.
 
 ## Usage
 
@@ -26,7 +26,9 @@ nouto benchmark <collection-file> --request <name-or-id> [options]
 | `--env-file <file>` | Load variables from a dotenv file | None |
 | `-i, --iterations <n>` | Number of times to send the request | `100` |
 | `-c, --concurrency <n>` | Number of requests to send at the same time | `1` |
-| `--delay <ms>` | Wait between iterations, in milliseconds. Applies only when `--concurrency` is `1`. | `0` |
+| `--delay <ms>` | Wait after each response before the next request, in milliseconds. With `--concurrency` above `1`, the wait is between batches. | `0` |
+| `--capture-header <name>` | Response header to record for each iteration. Repeat the flag for several headers. The values appear in the JSON output. | None |
+| `--expect-status <spec>` | Statuses that count as success: codes such as `429` and classes such as `2xx`, separated by commas | Any status below 400 |
 | `-r, --reporter <type>` | Output format: `cli` or `json` | `cli` |
 | `-o, --output <file>` | File for the JSON output. Ignored with `--reporter cli`. | stdout |
 
@@ -37,9 +39,10 @@ nouto benchmark <collection-file> --request <name-or-id> [options]
 The benchmark sends the saved request with less processing than [`nouto run`](/cli/run):
 
 - It resolves variables in the URL, query parameters, headers, body, and auth fields. See [variable precedence](/cli/configuration#variable-precedence).
-- It applies the request's own Basic or Bearer Token auth. Other auth types and auth inherited from a folder or the collection aren't applied.
+- It applies Basic, Bearer Token, and API Key auth, including auth the request inherits from a folder or the collection. Other auth types aren't applied.
+- It sends the headers set on the collection and on the request's folders along with the request's own headers.
 - It doesn't run scripts or assertions.
-- An iteration succeeds when the response status is below 400. Connection errors and timeouts count as failures.
+- An iteration succeeds when the response status is below 400, or when the status is listed in `--expect-status`. Connection errors and timeouts always count as failures.
 - Each request times out after 30 seconds.
 
 ## Example
@@ -63,6 +66,7 @@ The command prints a summary like this:
   Results:     498 passed, 2 failed
   Total:       12.34s
   RPS:         40.5 req/s
+  Statuses:    200 ×498 (24ms), 503 ×2 (187ms)
 
   Min:         18ms
   Max:         342ms
@@ -73,7 +77,31 @@ The command prints a summary like this:
   p99:         198ms
 ```
 
-`Total` is the wall-clock time of the whole benchmark, and `RPS` is the number of iterations divided by that time. The latency statistics include failed iterations.
+`Total` is the wall-clock time of the whole benchmark, and `RPS` is the number of iterations divided by that time. `Statuses` lists each response status with the number of responses and their mean response time. Requests that got no response are listed as `Error`. The latency statistics include failed iterations.
+
+## Check a rate limit
+
+To check a rate limit in CI, send more requests than the limit allows and count 429 as an expected status. This example assumes an endpoint that allows 3 requests per minute:
+
+```bash
+nouto benchmark api-tests.nouto.json \
+  --request "Get Users" \
+  --iterations 5 \
+  --expect-status "2xx,429" \
+  --capture-header X-RateLimit-Remaining \
+  --capture-header Retry-After
+```
+
+The command exits with `0` when every response is a 2xx or a 429, and the summary shows the split:
+
+```text
+  Results:     5 passed, 0 failed
+  Statuses:    200 ×3 (4ms), 429 ×2 (1ms)
+```
+
+Without `--expect-status`, the two 429 responses count as failures and the command exits with `1`.
+
+`--expect-status` doesn't check how many responses returned each status. If the endpoint doesn't limit the requests, all five return 200 and the command still exits with `0`. To assert the split, use `--reporter json` and read `statistics.statusBreakdown`.
 
 ## Concurrency
 
@@ -97,14 +125,15 @@ The JSON object has these fields:
 | Field | Content |
 |-------|---------|
 | `requestName`, `method`, `url` | The request, with variables resolved in `url` |
-| `config` | The `iterations`, `concurrency`, and `delayBetweenMs` values used |
+| `config` | The `iterations`, `concurrency`, and `delayBetweenMs` values used, plus `captureHeaders` and `expectedStatus` when set |
 | `startedAt`, `completedAt` | ISO 8601 timestamps |
-| `statistics` | `totalIterations`, `successCount`, `failCount`, `min`, `max`, `mean`, `median`, `p50`, `p75`, `p90`, `p95`, `p99`, `totalDuration`, and `requestsPerSecond` |
-| `iterations` | One entry per iteration with its status, duration, size, success flag, and error |
+| `statistics` | `totalIterations`, `successCount`, `failCount`, `min`, `max`, `mean`, `median`, `p50`, `p75`, `p90`, `p95`, `p99`, `totalDuration`, `requestsPerSecond`, and `statusBreakdown` |
+| `statistics.statusBreakdown` | One entry per response status, sorted by status, with `status`, `count`, `mean` (milliseconds), and `success`. Status `0` is a request that got no response. |
+| `iterations` | One entry per iteration with its status, duration, size, success flag, error, and `timestamp` (when the request was sent, in milliseconds since the Unix epoch). With `--capture-header`, each entry has a `headers` object keyed by the names you passed. A header the response doesn't have is left out. |
 | `distribution` | Iteration counts in up to 10 duration buckets |
 
 Without `--output`, the JSON goes to stdout after two header lines, so the output as a whole isn't valid JSON. Pass `--output` when another tool reads the result.
 
 ## Exit codes
 
-`nouto benchmark` exits with `1` when at least one iteration fails, and with `5` when no request matches `--request`. [Exit codes](/cli/#exit-codes) lists the other codes.
+`nouto benchmark` exits with `1` when at least one iteration fails, with `5` when no request matches `--request`, and with `7` when the `--expect-status` value isn't valid. [Exit codes](/cli/#exit-codes) lists the other codes.

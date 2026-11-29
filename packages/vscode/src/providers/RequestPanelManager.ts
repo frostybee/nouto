@@ -1120,7 +1120,12 @@ export class RequestPanelManager {
         case 'openBenchmark': {
           const panel = this.panels.get(panelId);
           if (panel?.requestId) {
-            await this.sidebarProvider._openBenchmarkPanel(panel.requestId, panel.collectionId || undefined);
+            // The tab name is re-derived from the URL as the draft changes; the saved name is not
+            await this.sidebarProvider._openBenchmarkPanel(
+              panel.requestId,
+              panel.collectionId || undefined,
+              panel.requestName || undefined,
+            );
           }
           break;
         }

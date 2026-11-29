@@ -632,6 +632,10 @@ export interface BenchmarkConfig {
   iterations: number;
   concurrency: number;
   delayBetweenMs: number;
+  /** Response header names to record per iteration */
+  captureHeaders?: string[];
+  /** Statuses that count as success, e.g. "2xx, 429". Empty: any status below 400 */
+  expectedStatus?: string;
 }
 
 export interface BenchmarkIteration {
@@ -642,7 +646,19 @@ export interface BenchmarkIteration {
   size: number;
   success: boolean;
   error?: string;
+  /** Request start, epoch ms */
   timestamp: number;
+  /** Captured response headers, keyed by the names in `captureHeaders` */
+  headers?: Record<string, string>;
+}
+
+export interface BenchmarkStatusStat {
+  /** HTTP status; 0 is a transport error */
+  status: number;
+  count: number;
+  /** Mean duration in ms of the iterations with this status */
+  mean: number;
+  success: boolean;
 }
 
 export interface BenchmarkStatistics {
@@ -660,6 +676,8 @@ export interface BenchmarkStatistics {
   p99: number;
   totalDuration: number;
   requestsPerSecond: number;
+  /** One entry per status seen, sorted by status ascending */
+  statusBreakdown: BenchmarkStatusStat[];
 }
 
 export interface BenchmarkResult {

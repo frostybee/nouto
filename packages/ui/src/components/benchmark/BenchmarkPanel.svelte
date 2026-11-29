@@ -75,7 +75,7 @@
         </div>
       </div>
       {#if bench.iterations.length > 0}
-        <BenchmarkIterationTable iterations={bench.iterations} />
+        <BenchmarkIterationTable iterations={bench.iterations} captureHeaders={bench.config.captureHeaders ?? []} />
       {/if}
     {:else if bench.status === 'completed' || bench.status === 'cancelled'}
       <div class="results-actions">
@@ -92,7 +92,7 @@
       {#if bench.distribution.length > 0}
         <BenchmarkDistributionChart distribution={bench.distribution} />
       {/if}
-      <BenchmarkIterationTable iterations={bench.iterations} />
+      <BenchmarkIterationTable iterations={bench.iterations} captureHeaders={bench.config.captureHeaders ?? []} />
     {/if}
   </div>
 </div>

@@ -4,7 +4,13 @@ import * as path from 'path';
 import chalk from 'chalk';
 import { CollectionLoader, CliError } from '../services/collection-loader';
 import { EXIT } from '../lib/exit-codes';
-import { BenchmarkService, collectScopedVariables } from '@nouto/core/services';
+import {
+  BenchmarkService,
+  collectScopedVariables,
+  parseExpectedStatus,
+  isStatusSpecError,
+  resolveRequestWithInheritance,
+} from '@nouto/core/services';
 import type { EnvironmentsData, BenchmarkConfig, SavedRequest } from '@nouto/core';
 import { findRequestRecursive, getAllRequestsFromItems } from '@nouto/core/services';
 
@@ -17,6 +23,8 @@ interface BenchmarkOptions {
   iterations?: string;
   concurrency?: string;
   delay?: string;
+  captureHeader?: string[];
+  expectStatus?: string;
   reporter: string;
   output?: string;
   insecure?: boolean;
@@ -39,6 +47,13 @@ export function registerBenchmarkCommand(program: Command): void {
     .option('-i, --iterations <n>', 'Number of iterations', '100')
     .option('-c, --concurrency <n>', 'Concurrent requests', '1')
     .option('--delay <ms>', 'Delay between iterations in milliseconds', '0')
+    .option(
+      '--capture-header <name>',
+      'Response header to record per iteration (repeatable)',
+      (name: string, names: string[]) => [...names, name],
+      [] as string[],
+    )
+    .option('--expect-status <spec>', 'Statuses that count as success, e.g. "2xx,429" (default: below 400)')
     .option('-r, --reporter <type>', 'Reporter: cli, json', 'cli')
     .option('-o, --output <file>', 'Output file')
     .option('--insecure', 'Disable SSL certificate verification')
@@ -113,10 +128,26 @@ async function executeBenchmark(collectionFile: string, options: BenchmarkOption
 
   const colVars = collectScopedVariables(collection, request.id);
 
+  // Apply the auth and headers the request inherits from its folders and collection
+  const inherited = resolveRequestWithInheritance(collection, request.id);
+  const effectiveRequest: SavedRequest = inherited
+    ? { ...request, auth: inherited.auth, headers: inherited.headers }
+    : request;
+
+  const expectedStatus = (options.expectStatus || '').trim();
+  const parsedStatus = parseExpectedStatus(expectedStatus);
+  if (isStatusSpecError(parsedStatus)) {
+    throw new CliError(`Invalid --expect-status: ${parsedStatus.error}`, EXIT.OTHER_ERROR);
+  }
+
+  const captureHeaders = (options.captureHeader || []).map(name => name.trim()).filter(name => name.length > 0);
+
   const config: BenchmarkConfig = {
     iterations: parseInt(options.iterations || '100', 10),
     concurrency: parseInt(options.concurrency || '1', 10),
     delayBetweenMs: parseInt(options.delay || '0', 10),
+    ...(captureHeaders.length > 0 ? { captureHeaders } : {}),
+    ...(expectedStatus ? { expectedStatus } : {}),
   };
 
   console.log();
@@ -126,7 +157,7 @@ async function executeBenchmark(collectionFile: string, options: BenchmarkOption
 
   const service = new BenchmarkService();
   const result = await service.run(
-    request,
+    effectiveRequest,
     config,
     envData,
     (current, total) => {
@@ -145,6 +176,10 @@ async function executeBenchmark(collectionFile: string, options: BenchmarkOption
     console.log(`  Results:     ${chalk.green(String(s.successCount))} passed, ${s.failCount > 0 ? chalk.red(String(s.failCount)) : '0'} failed`);
     console.log(`  Total:       ${(s.totalDuration / 1000).toFixed(2)}s`);
     console.log(`  RPS:         ${s.requestsPerSecond.toFixed(1)} req/s`);
+    const statusCodes = s.statusBreakdown
+      .map(stat => `${stat.status === 0 ? 'Error' : stat.status} ×${stat.count} (${Math.round(stat.mean)}ms)`)
+      .join(', ');
+    console.log(`  Statuses:    ${statusCodes || 'none'}`);
     console.log();
     console.log(`  Min:         ${s.min}ms`);
     console.log(`  Max:         ${s.max}ms`);

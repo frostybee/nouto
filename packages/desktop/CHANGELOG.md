@@ -6,6 +6,8 @@ All notable changes to the Nouto desktop app will be documented in this file.
 
 ### Added
 
+- Benchmarks show one column per response header listed in **Capture headers**, such as `X-RateLimit-Remaining`, and an **Elapsed** column with the time each request was sent. Both are included in the CSV export.
+- Benchmark results show how many responses returned each status code and their mean response time. **Expected status** sets which statuses count as success, so a run that expects `429` responses can pass.
 - **OpenAPI lint rules expanded** to 65 rules across eleven groups: path key and parameter hygiene (trailing slashes, query strings in keys, duplicate or ambiguous routes, duplicate parameters), tag and info metadata (undeclared tags, duplicate tags, missing contact), server hygiene (trailing slash, missing servers, undefined server variables, empty enums), schema checks (duplicate or mistyped enum values, required properties that are not defined, `nullable` in 3.1+, mixed range constraints), component integrity (`$ref` siblings, unused components of every kind, undefined security schemes and scopes, `value` + `externalValue`, invalid component keys, nested callbacks, webhook servers/callbacks), an OWASP API Security group (integer/string/array bounds, 401/429/500 responses, `Retry-After`, JWT best practices, insecure schemes, credentials in query, numeric ids, unprotected unsafe operations), OpenAPI 3.2 structures (`in: querystring`, tag parents, `discriminator.defaultMapping`, sequential encodings), and unsafe Markdown detection. Most new rules ship one-click quick fixes.
 - **Example validation**: `example` / `examples` values on schemas, media types, and parameters are validated against their schema and reported as the `example-invalid-schema` / `example-invalid-media` lint rules (validated by the Rust `jsonschema` engine, honouring OpenAPI 3.0 `nullable`)
 - **OpenAPI 3.2 IntelliSense**: `in: querystring` parameter location and `discriminator.defaultMapping` completions and hover documentation
@@ -23,6 +25,9 @@ All notable changes to the Nouto desktop app will be documented in this file.
 
 ### Fixed
 
+- Benchmark **Req/s** for a concurrent run is computed from the run's wall-clock time. Before, it used the sum of all response times and reported a lower rate
+- **Delay between (ms)** stays visible when **Concurrency** is above 1, where it applies between batches. Before, the field was hidden but its last value still applied
+- The benchmark CSV export fills the `StatusText` column
 - A `Content-Type` or `Authorization` header is now sent once. Before, a `Content-Type` you set was sent next to the body type's default, and a hand-typed `Authorization` was sent next to the one from Basic, Bearer, Digest, NTLM or AWS auth (also in `nt.sendRequest`). The header you set wins for `Content-Type`; the configured auth wins for `Authorization`
 - gRPC auth now reliably replaces an `authorization` or API key metadata entry written in a different letter case. Before, which of the two was sent could change from call to call
 - The collection runner merges cookie jar cookies into a `Cookie` header written in any letter case instead of dropping the cookies you set

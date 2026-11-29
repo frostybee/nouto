@@ -1,6 +1,10 @@
 import * as vscode from 'vscode';
 import type { BenchmarkService, MockServerService, MockStorageService } from '@nouto/core/services';
-import { MockStorageService as MockStorageServiceClass, buildBenchmarkExport } from '@nouto/core/services';
+import {
+  MockStorageService as MockStorageServiceClass,
+  buildBenchmarkExport,
+  resolveRequestWithInheritance,
+} from '@nouto/core/services';
 import type { BenchmarkResult } from '@nouto/core';
 import type { Collection, SavedRequest } from '../../services/types';
 import type { UIService } from '../../services/UIService';
@@ -278,17 +282,22 @@ export class SpecialPanelHandler {
   // ============================================
   // Benchmark Panel
   // ============================================
-  async openBenchmarkPanel(requestId: string, collectionId?: string): Promise<void> {
+  /**
+   * @param displayName - The name shown on the request tab the panel was opened from.
+   *   It can be newer than the saved `request.name`, which is only set at first save.
+   */
+  async openBenchmarkPanel(requestId: string, collectionId?: string, displayName?: string): Promise<void> {
     const found = findRequestAcrossCollections(this.ctx.collections, requestId);
     if (!found) {
       this.ui?.showError('Request not found for benchmarking.');
       return;
     }
     const { request } = found;
+    const requestName = displayName || request.name;
 
     const panel = vscode.window.createWebviewPanel(
       'nouto.benchmark',
-      `Benchmark: ${request.name}`,
+      `Benchmark: ${requestName}`,
       vscode.ViewColumn.Active,
       {
         enableScripts: true,
@@ -314,7 +323,7 @@ export class SpecialPanelHandler {
               type: 'initBenchmark',
               data: {
                 requestId,
-                requestName: request.name,
+                requestName,
                 requestMethod: request.method,
                 requestUrl: request.url,
                 collectionId,
@@ -343,11 +352,18 @@ export class SpecialPanelHandler {
           case 'startBenchmark': {
             const config = message.data.config;
             const envData = await this.ctx.storageService.loadEnvironments();
+            // Look the request up again so a save made while the panel is open is benchmarked
             const foundCol = findRequestAcrossCollections(this.ctx.collections, requestId);
             const colVars = foundCol ? collectScopedVariables(foundCol.collection, requestId) : [];
+            // Apply the auth and headers the request inherits from its folders and collection
+            const inherited = foundCol ? resolveRequestWithInheritance(foundCol.collection, requestId) : null;
+            const current = foundCol?.request ?? request;
+            const effectiveRequest = inherited
+              ? { ...current, auth: inherited.auth, headers: inherited.headers }
+              : current;
 
             this.benchmarkService.run(
-              request,
+              effectiveRequest,
               config,
               envData,
               (current, total) => {

@@ -2060,6 +2060,50 @@ node server.js
 
 `- [ ] Pass`
 
+### 21.5 Capture Response Headers
+
+**Steps:**
+1. Set up a request: Method = **GET**, URL = `https://httpbin.org/response-headers?X-RateLimit-Remaining=2`
+2. Open the Benchmark panel and set **Iterations** to `3`.
+3. In **Capture headers**, enter `X-RateLimit-Remaining, Retry-After`
+4. Click **Run Benchmark**.
+
+**Expected:** The iteration table has an **Elapsed** column, an `X-RateLimit-Remaining` column, and a `Retry-After` column. **Elapsed** starts at `+0ms` and increases down the table. Every row shows `2` under `X-RateLimit-Remaining` and `-` under `Retry-After`.
+
+`- [ ] Pass`
+
+### 21.6 Expected Status and Status Codes
+
+**Steps:**
+1. Set up a request: Method = **GET**, URL = `https://httpbin.org/status/429`
+2. Open the Benchmark panel and set **Iterations** to `3`.
+3. Leave **Expected status** empty and click **Run Benchmark**.
+4. Click **New Benchmark**, enter `2xx, 429` in **Expected status**, and click **Run Benchmark**.
+
+**Expected:** After step 3, **Failed** is 3, every row shows **FAIL**, and the **Status codes** row shows a red `429 × 3` with a mean response time. After step 4, **Success** is 3, every row shows **OK**, and the `429 × 3` entry is green.
+
+`- [ ] Pass`
+
+### 21.7 Invalid Expected Status
+
+**Steps:**
+1. In the Benchmark panel, enter `2xx, abc` in **Expected status**.
+
+**Expected:** The text under the field reads `"abc" is not a status code (429) or a class (2xx)` and **Run Benchmark** is disabled. Clearing the field enables the button again.
+
+`- [ ] Pass`
+
+### 21.8 Delay With Concurrency
+
+**Steps:**
+1. Set up a request: Method = **GET**, URL = `https://httpbin.org/get`
+2. Open the Benchmark panel. Set **Iterations** to `6`, **Concurrency** to `2`, and **Delay between (ms)** to `1000`.
+3. Click **Run Benchmark**.
+
+**Expected:** The **Delay between (ms)** field stays visible with the hint **Between batches**. In the iteration table, the **Elapsed** values come in pairs, and each pair starts at least 1000ms after the previous pair.
+
+`- [ ] Pass`
+
 ---
 
 ## Section 22: OpenAPI Editor
@@ -2752,7 +2796,7 @@ After completing all sections, count your results:
 | 18 | GraphQL Subscriptions | 4 | __ | __ |
 | 19 | gRPC | 10 | __ | __ |
 | 20 | Mock Server | 8 | __ | __ |
-| 21 | Benchmarking | 4 | __ | __ |
+| 21 | Benchmarking | 8 | __ | __ |
 | 22 | OpenAPI Editor | 6 | __ | __ |
 | 23 | Code Generation | 3 | __ | __ |
 | 24 | Import Collections | 11 | __ | __ |

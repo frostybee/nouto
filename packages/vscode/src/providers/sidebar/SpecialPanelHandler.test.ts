@@ -683,6 +683,79 @@ describe('SpecialPanelHandler', () => {
       );
     });
 
+    it('titles the tab and the panel header with the display name when one is given', async () => {
+      // The saved name is only derived at first save, so it can lag behind the request tab
+      const request = makeRequest('req-1', 'GET /slim-template/error', { url: 'https://api.tvmaze.com/people' });
+      const collection = makeCollection('col-1', 'Col', [request]);
+      const { handler } = createHandler({ ctx: { collections: [collection] } });
+
+      await handler.openBenchmarkPanel('req-1', 'col-1', 'GET /people');
+      await mockPanel.sendMessage({ type: 'ready' });
+
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith(
+        'nouto.benchmark',
+        'Benchmark: GET /people',
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(mockPanel.webview.postMessage).toHaveBeenCalledWith({
+        type: 'initBenchmark',
+        data: expect.objectContaining({ requestName: 'GET /people' }),
+      });
+    });
+
+    it('benchmarks the request as saved when the run starts, not as it was when the panel opened', async () => {
+      const request = makeRequest('req-1', 'Req', { url: 'https://example.com/old' });
+      const collection = makeCollection('col-1', 'Col', [request]);
+      const benchmarkService = createMockBenchmarkService();
+      benchmarkService.run.mockResolvedValue({});
+      const { handler } = createHandler({ ctx: { collections: [collection] }, benchmarkService });
+
+      await handler.openBenchmarkPanel('req-1', 'col-1');
+      // The request is saved again with a new URL while the panel is open
+      collection.items[0] = { ...request, url: 'https://example.com/new' };
+      await mockPanel.sendMessage({ type: 'startBenchmark', data: { config: { iterations: 1, concurrency: 1 } } });
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(benchmarkService.run.mock.calls[0][0].url).toBe('https://example.com/new');
+    });
+
+    it('benchmarks with the auth and headers the request inherits', async () => {
+      const folderAuth = { type: 'apikey', apiKeyName: 'X-API-Key', apiKeyValue: 'k1' };
+      const request = makeRequest('req-1', 'Req', { auth: { type: 'none' }, authInheritance: 'inherit' });
+      const folder = makeFolder('f-1', 'Folder', [request], { auth: folderAuth });
+      const collection = makeCollection('col-1', 'Col', [folder], {
+        headers: [{ id: 'h1', key: 'X-Tenant', value: 'acme', enabled: true }],
+      });
+      const benchmarkService = createMockBenchmarkService();
+      benchmarkService.run.mockResolvedValue({});
+      const { handler } = createHandler({ ctx: { collections: [collection] }, benchmarkService });
+
+      await handler.openBenchmarkPanel('req-1', 'col-1');
+      await mockPanel.sendMessage({ type: 'startBenchmark', data: { config: { iterations: 1, concurrency: 1 } } });
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      const benchmarked = benchmarkService.run.mock.calls[0][0];
+      expect(benchmarked.auth).toEqual(folderAuth);
+      expect(benchmarked.headers).toEqual([{ id: 'h1', key: 'X-Tenant', value: 'acme', enabled: true }]);
+    });
+
+    it('keeps the request\'s own auth when it does not inherit', async () => {
+      const ownAuth = { type: 'bearer', token: 'own-token' };
+      const request = makeRequest('req-1', 'Req', { auth: ownAuth });
+      const folder = makeFolder('f-1', 'Folder', [request], { auth: { type: 'basic', username: 'u', password: 'p' } });
+      const collection = makeCollection('col-1', 'Col', [folder]);
+      const benchmarkService = createMockBenchmarkService();
+      benchmarkService.run.mockResolvedValue({});
+      const { handler } = createHandler({ ctx: { collections: [collection] }, benchmarkService });
+
+      await handler.openBenchmarkPanel('req-1', 'col-1');
+      await mockPanel.sendMessage({ type: 'startBenchmark', data: { config: { iterations: 1, concurrency: 1 } } });
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(benchmarkService.run.mock.calls[0][0].auth).toEqual(ownAuth);
+    });
+
     it('finds request across multiple collections', async () => {
       const request = makeRequest('req-2', 'Deep Request');
       const col1 = makeCollection('col-1', 'Col1', []);
@@ -878,7 +951,7 @@ describe('SpecialPanelHandler', () => {
       );
       const [, bytes] = (vscode.workspace.fs.writeFile as jest.Mock).mock.calls.at(-1)!;
       expect(Buffer.from(bytes).toString('utf-8')).toBe(
-        '#,Status,StatusText,Duration(ms),Size,Success,Error\n1,200,OK,12,3,Yes,""',
+        '#,Elapsed(ms),Status,StatusText,Duration(ms),Size,Success,Error\n1,0,200,OK,12,3,Yes,""',
       );
       expect(uiService.showInfo).toHaveBeenCalledWith(expect.stringContaining('Benchmark results saved to'));
     });
