@@ -2112,7 +2112,7 @@ node server.js
 3. Set **Limit** to `3` and leave the other fields at their defaults.
 4. Click **Run test**.
 
-**Expected:** Five requests are sent. The **Rate limit verdict** section shows **FAIL** with the summary `5 requests accepted, none limited`. The first check reads `All 5 requests were accepted. No request returned 429`, and the other checks are **Skipped**.
+**Expected:** Five requests are sent. The **Rate limit verdict** section shows **FAIL** with the summary `5 requests accepted, none limited`. The first check reads `All 5 requests were accepted. No request returned 429`, the **All requests sent within one window** check shows **Pass**, and the other checks are **Skipped**.
 
 `- [ ] Pass`
 

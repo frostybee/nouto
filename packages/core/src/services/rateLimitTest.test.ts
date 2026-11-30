@@ -144,8 +144,10 @@ describe('evaluateRateLimitTest', () => {
       'limited:pass',
       'retryAfter:pass',
       'remaining:pass',
+      'window:pass',
       'recovery:skipped',
     ]);
+    expect(check(verdict, 'window').detail).toBe('Sent over 0.4s, inside the 60s window');
     expect(check(verdict, 'remaining').detail).toBe('Values on accepted requests: 2, 1, 0');
   });
 
@@ -233,6 +235,32 @@ describe('evaluateRateLimitTest', () => {
     expect(check(verdict, 'remaining').detail).toBe(
       'Values on accepted requests: 3, 2, 1. The last accepted request does not report 0',
     );
+  });
+
+  it('warns, without changing the verdict, when sending took as long as the window', () => {
+    // Slow responses, no interval: 7 requests spread over 10.5 seconds
+    const iterations = burst([200, 200, 200, 200, 200, 200, 200]).map((it, i) => ({ ...it, timestamp: 1000 + i * 1750 }));
+    const verdict = evaluateRateLimitTest({ ...DEFAULT_RATE_LIMIT_TEST, windowSeconds: 10 }, iterations);
+
+    expect(check(verdict, 'window')).toMatchObject({
+      state: 'warn',
+      detail:
+        'Sending took 10.5s, not shorter than the 10s window, so the limit may have reset during the test. ' +
+        'Set an interval so requests are sent without waiting for responses, or test a longer window',
+    });
+    expect(verdict.passed).toBe(false);
+
+    // A passing burst still passes; the warning tells the reader not to rely on it
+    const slowLimiter = burst([200, 200, 200, 429, 429]).map((it, i) => ({ ...it, timestamp: 1000 + i * 3000 }));
+    const passing = evaluateRateLimitTest({ ...test3, windowSeconds: 10 }, slowLimiter);
+    expect(check(passing, 'window').state).toBe('warn');
+    expect(passing.passed).toBe(true);
+  });
+
+  it('measures the send time from the first request start to the last', () => {
+    // Starts are 100ms apart, so 5 requests span 400ms: inside a 1s window
+    const verdict = evaluateRateLimitTest({ ...test3, windowSeconds: 1 }, burst([200, 200, 200, 429, 429]));
+    expect(check(verdict, 'window')).toMatchObject({ state: 'pass', detail: 'Sent over 0.4s, inside the 1s window' });
   });
 
   it('uses the configured limited status', () => {

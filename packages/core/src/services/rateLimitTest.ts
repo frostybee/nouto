@@ -131,7 +131,9 @@ export function recoveryWaitMs(
 
 function formatSeconds(ms: number): string {
   const seconds = ms / 1000;
-  return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)}s`;
+  if (Number.isInteger(seconds)) return `${seconds}s`;
+  // Keep short spans readable: 0.3s, but 0.05s and not 0.1s
+  return `${seconds < 0.1 ? seconds.toFixed(2) : seconds.toFixed(1)}s`;
 }
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
@@ -255,7 +257,22 @@ export function evaluateRateLimitTest(
     });
   }
 
-  // 5. Recovery: the request sent after the wait is accepted
+  // 5. The requests were all sent inside one window. With no interval, each request
+  // waits for the previous response, so slow responses can stretch the test past the
+  // window. The limit may then reset mid-test, and the checks above can't be trusted.
+  const sendSpanMs = elapsed.length > 0 ? Math.max(...elapsed) : 0;
+  const windowMs = test.windowSeconds * 1000;
+  const insideWindow = sendSpanMs < windowMs;
+  checks.push({
+    id: 'window',
+    label: 'All requests sent within one window',
+    state: insideWindow ? 'pass' : 'warn',
+    detail: insideWindow
+      ? `Sent over ${formatSeconds(sendSpanMs)}, inside the ${test.windowSeconds}s window`
+      : `Sending took ${formatSeconds(sendSpanMs)}, not shorter than the ${test.windowSeconds}s window, so the limit may have reset during the test. Set an interval so requests are sent without waiting for responses, or test a longer window`,
+  });
+
+  // 6. Recovery: the request sent after the wait is accepted
   const recovery = options.recoveryIteration;
   const recoveryLabel = 'The limit resets after the wait';
   let recoveryFailed = false;

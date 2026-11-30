@@ -92,6 +92,8 @@ The form has these fields:
 
 All the requests must fit inside one window. If **Interval (ms)** spreads them over a whole window or more, the form shows an error and disables **Run test**.
 
+With **Interval (ms)** at `0`, each request waits for the previous response, so slow responses can also stretch the test past the window. The form can't know this in advance. The verdict reports it afterwards with a warning on the **All requests sent within one window** check. If you see that warning, set **Interval (ms)** above `0` so the requests are sent without waiting for responses, and run the test again.
+
 ### Read the verdict
 
 When the test ends, the **Rate limit verdict** section shows **PASS** or **FAIL**, a one-line summary such as `3 requests accepted, first 429 at request 4 (+310ms), Retry-After: 60`, and these checks:
@@ -102,6 +104,7 @@ When the test ends, the **Rate limit verdict** section shows **PASS** or **FAIL*
 | Every later request returns 429 | No request is accepted after the first limited response | Yes |
 | Retry-After on limited responses | Every limited response has a `Retry-After` header. A missing header is a warning, because the header is optional. | No |
 | X-RateLimit-Remaining counts down to 0 | The header's value falls with each accepted request and is `0` on the last one. Skipped when the responses don't have the header. | No |
+| All requests sent within one window | The time from the first request to the last is shorter than **Window (s)**. Otherwise it's a warning: the limit may have reset during the test, so the other checks aren't reliable. | No |
 | The limit resets after the wait | The request sent after the wait is accepted. Skipped when **Check recovery** is off. | Yes, when it runs |
 
 Each check shows what the test observed, for example `4 requests accepted before the first 429, expected 3`.
