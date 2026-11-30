@@ -8,6 +8,7 @@ import {
   parseRetryAfterMs,
   evaluateRateLimitTest,
   hasLimitedResponse,
+  rateLimitCaptureHeaders,
 } from './rateLimitTest';
 import type { BenchmarkIteration, RateLimitTestConfig, RateLimitTestVerdict } from '../types';
 
@@ -85,6 +86,49 @@ describe('buildBurstConfig and buildRecoveryConfig', () => {
     expect(config.iterations).toBe(1);
     expect(config.expectedStatus).toBeUndefined();
     expect(config.captureHeaders).toEqual(RATE_LIMIT_HEADERS);
+  });
+});
+
+describe('extra headers', () => {
+  it('captures the standard headers when there are no extra ones', () => {
+    expect(rateLimitCaptureHeaders({})).toEqual(RATE_LIMIT_HEADERS);
+    expect(rateLimitCaptureHeaders({ extraHeaders: [] })).toEqual(RATE_LIMIT_HEADERS);
+  });
+
+  it('adds extra headers after the standard ones, trimmed and without repeats', () => {
+    const names = rateLimitCaptureHeaders({
+      extraHeaders: [' X-Rate-Limit-Remaining ', 'retry-after', '', 'X-Quota-Used', 'x-quota-used'],
+    });
+    expect(names).toEqual([...RATE_LIMIT_HEADERS, 'X-Rate-Limit-Remaining', 'X-Quota-Used']);
+  });
+
+  it('records them in both the burst and the recovery request', () => {
+    const withExtra = { ...test3, extraHeaders: ['X-Quota-Used'] };
+    expect(buildBurstConfig(withExtra).captureHeaders).toEqual([...RATE_LIMIT_HEADERS, 'X-Quota-Used']);
+    expect(buildRecoveryConfig(withExtra).captureHeaders).toEqual([...RATE_LIMIT_HEADERS, 'X-Quota-Used']);
+  });
+
+  it('checks the countdown on a remaining header spelled another way', () => {
+    const verdict = evaluateRateLimitTest(
+      { ...test3, extraHeaders: ['X-Rate-Limit-Remaining'] },
+      burst([200, 200, 200, 429, 429], (i) => ({ 'X-Rate-Limit-Remaining': String(Math.max(0, 2 - i)) })),
+    );
+    expect(check(verdict, 'remaining')).toMatchObject({
+      label: 'X-Rate-Limit-Remaining counts down to 0',
+      state: 'pass',
+      detail: 'Values on accepted requests: 2, 1, 0',
+    });
+  });
+
+  it('prefers X-RateLimit-Remaining when both spellings are present', () => {
+    const verdict = evaluateRateLimitTest(
+      test3,
+      burst([200, 200, 200, 429, 429], (i) => ({
+        'RateLimit-Remaining': '9',
+        'X-RateLimit-Remaining': String(Math.max(0, 2 - i)),
+      })),
+    );
+    expect(check(verdict, 'remaining')).toMatchObject({ label: 'X-RateLimit-Remaining counts down to 0', state: 'pass' });
   });
 });
 

@@ -6,6 +6,7 @@ All notable changes to the Nouto desktop app will be documented in this file.
 
 ### Added
 
+- Each field in the Benchmark and Rate limit test forms has an info button that explains what the field does. The rate limit test also has an **Extra headers** field for APIs that use other header names, such as `X-Rate-Limit-Remaining`.
 - The Benchmark panel has a **Rate limit test** mode. Enter the limit and the window, and the test sends more requests than the limit allows and reports a verdict: how many requests were accepted, when the first `429` arrived, whether `Retry-After` and `X-RateLimit-Remaining` are right, and, with **Check recovery**, whether the limit resets after the window.
 - Benchmarks show one column per response header listed in **Capture headers**, such as `X-RateLimit-Remaining`, and an **Elapsed** column with the time each request was sent. Both are included in the CSV export.
 - Benchmark results show how many responses returned each status code and their mean response time. **Expected status** sets which statuses count as success, so a run that expects `429` responses can pass.

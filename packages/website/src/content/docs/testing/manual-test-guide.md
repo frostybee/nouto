@@ -2139,6 +2139,18 @@ Use an API of your own that limits requests, with a short window such as 3 reque
 
 `- [ ] Pass`
 
+### 21.12 Field Info Buttons and Extra Headers
+
+**Steps:**
+1. In the Benchmark panel, click the info button next to **Expected status**.
+2. Press `Esc`, then click the info button next to **Iterations** and click anywhere outside the note.
+3. Click **Rate limit test**. In **Extra headers**, enter `Content-Type`.
+4. Against the endpoint from 21.9 (`https://httpbin.org/get`), click **Run test**.
+
+**Expected:** After step 1, a note explains which statuses count as success. After step 2, each note closes, and only one note is open at a time. After step 4, the iteration table has a `Content-Type` column.
+
+`- [ ] Pass`
+
 ---
 
 ## Section 22: OpenAPI Editor
@@ -2831,7 +2843,7 @@ After completing all sections, count your results:
 | 18 | GraphQL Subscriptions | 4 | __ | __ |
 | 19 | gRPC | 10 | __ | __ |
 | 20 | Mock Server | 8 | __ | __ |
-| 21 | Benchmarking | 11 | __ | __ |
+| 21 | Benchmarking | 12 | __ | __ |
 | 22 | OpenAPI Editor | 6 | __ | __ |
 | 23 | Code Generation | 3 | __ | __ |
 | 24 | Import Collections | 11 | __ | __ |

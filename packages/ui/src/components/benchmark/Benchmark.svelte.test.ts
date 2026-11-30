@@ -306,3 +306,73 @@ describe('RateLimitTestForm', () => {
     expect(runButton(root).disabled).toBe(true);
   });
 });
+
+describe('form fields: info buttons and extra headers', () => {
+  const baseTest: RateLimitTestConfig = {
+    limit: 3, windowSeconds: 60, extraRequests: 2, intervalMs: 0, limitedStatus: 429, checkRecovery: false,
+  };
+  const baseConfig: BenchmarkConfig = {
+    iterations: 10, concurrency: 1, delayBetweenMs: 0, captureHeaders: [], expectedStatus: '',
+  };
+  const infoNames = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll('button.info-btn')).map((b) => b.getAttribute('aria-label'));
+
+  it('gives every benchmark field an info button', () => {
+    const root = render(BenchmarkConfigForm, { config: baseConfig, onUpdate: vi.fn(), onStart: vi.fn() });
+    expect(infoNames(root)).toEqual([
+      'About Iterations',
+      'About Concurrency',
+      'About Delay between (ms)',
+      'About Capture headers',
+      'About Expected status',
+    ]);
+  });
+
+  it('gives every rate limit field an info button', () => {
+    const root = render(RateLimitTestForm, { config: baseTest, onUpdate: vi.fn(), onStart: vi.fn() });
+    expect(infoNames(root)).toEqual([
+      'About Limit',
+      'About Window (s)',
+      'About Extra requests',
+      'About Interval (ms)',
+      'About Limited status',
+      'About Check recovery',
+      'About Extra headers',
+    ]);
+  });
+
+  it('opens the explanation for a field without starting a run', () => {
+    const onStart = vi.fn();
+    const root = render(RateLimitTestForm, { config: baseTest, onUpdate: vi.fn(), onStart });
+    root.querySelector<HTMLButtonElement>('button[aria-label="About Limit"]')!.click();
+    flushSync();
+
+    expect(root.querySelector('[role="note"]')?.textContent).toContain(
+      'The number of requests your API is meant to allow in one window',
+    );
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('uses a placeholder for Capture headers that is not about rate limits', () => {
+    const root = render(BenchmarkConfigForm, { config: baseConfig, onUpdate: vi.fn(), onStart: vi.fn() });
+    expect(root.querySelector<HTMLInputElement>('#capture-headers')!.placeholder).toBe('Cache-Control, X-Request-Id');
+  });
+
+  it('stores extra header names trimmed, without empty entries', () => {
+    const onUpdate = vi.fn();
+    const root = render(RateLimitTestForm, { config: baseTest, onUpdate, onStart: vi.fn() });
+    const input = root.querySelector<HTMLInputElement>('#rl-extra-headers')!;
+    input.value = ' X-Rate-Limit-Remaining ,, X-Quota-Used ';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(onUpdate).toHaveBeenCalledWith({ extraHeaders: ['X-Rate-Limit-Remaining', 'X-Quota-Used'] });
+  });
+
+  it('shows the extra headers already set', () => {
+    const root = render(RateLimitTestForm, {
+      config: { ...baseTest, extraHeaders: ['X-Quota-Used', 'X-Plan'] },
+      onUpdate: vi.fn(),
+      onStart: vi.fn(),
+    });
+    expect(root.querySelector<HTMLInputElement>('#rl-extra-headers')!.value).toBe('X-Quota-Used, X-Plan');
+  });
+});

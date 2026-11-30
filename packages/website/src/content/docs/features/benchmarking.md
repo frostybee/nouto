@@ -24,6 +24,8 @@ The benchmark panel shows the request's method and URL, and an environment selec
 | **Capture headers** | Response headers to show for each iteration | None | Header names separated by commas |
 | **Expected status** | Statuses that count as success | Any status below 400 | Codes such as `429` and classes such as `2xx`, separated by commas |
 
+Each field has an info button next to its label. Click it to read what the field does. Click it again, press `Esc`, or click elsewhere to close the note.
+
 With **Concurrency** set to 1, Nouto sends requests one after another, which measures latency without contention. Higher values simulate several clients calling the endpoint at once. Nouto sends those requests in batches of that size and waits for a whole batch to finish before it starts the next one.
 
 ### Choose which statuses count as success
@@ -89,6 +91,7 @@ The form has these fields:
 | **Interval (ms)** | Time between the start of one request and the start of the next. With `0`, each request is sent when the previous one finishes. | 0 |
 | **Limited status** | Status the API returns for a limited request | 429 |
 | **Check recovery** | After the requests, wait for the limit to reset and send one more request | Off |
+| **Extra headers** | Response headers to show besides the standard rate limit headers, separated by commas. Optional. | None |
 
 All the requests must fit inside one window. If **Interval (ms)** spreads them over a whole window or more, the form shows an error and disables **Run test**.
 
@@ -103,13 +106,13 @@ When the test ends, the **Rate limit verdict** section shows **PASS** or **FAIL*
 | Exactly *N* requests accepted before the first 429 | The first **Limit** requests return a status below 400, and the next request returns the limited status | Yes |
 | Every later request returns 429 | No request is accepted after the first limited response | Yes |
 | Retry-After on limited responses | Every limited response has a `Retry-After` header. A missing header is a warning, because the header is optional. | No |
-| X-RateLimit-Remaining counts down to 0 | The header's value falls with each accepted request and is `0` on the last one. Skipped when the responses don't have the header. | No |
+| X-RateLimit-Remaining counts down to 0 | The header's value falls with each accepted request and is `0` on the last one. The check also reads a header spelled `X-Rate-Limit-Remaining` or `RateLimit-Remaining`, if you list it in **Extra headers**. Skipped when the responses have none of these headers. | No |
 | All requests sent within one window | The time from the first request to the last is shorter than **Window (s)**. Otherwise it's a warning: the limit may have reset during the test, so the other checks aren't reliable. | No |
 | The limit resets after the wait | The request sent after the wait is accepted. Skipped when **Check recovery** is off. | Yes, when it runs |
 
 Each check shows what the test observed, for example `4 requests accepted before the first 429, expected 3`.
 
-Below the verdict, the **Status codes** row and the iteration table show the same details as a benchmark. The table has a column for each of these headers that at least one response sent: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`, `RateLimit`, and `RateLimit-Policy`.
+Below the verdict, the **Status codes** row and the iteration table show the same details as a benchmark. The table has a column for each of these headers that at least one response sent: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`, `RateLimit`, and `RateLimit-Policy`. If your API uses other header names, list them in **Extra headers** to give them columns too.
 
 ### Check that the limit resets
 

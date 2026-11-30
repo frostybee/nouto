@@ -44,6 +44,7 @@ interface BenchmarkOptions {
   extra?: string;
   interval?: string;
   limitedStatus?: string;
+  extraHeader?: string[];
   checkRecovery?: boolean;
   reporter: string;
   output?: string;
@@ -79,6 +80,11 @@ export function registerBenchmarkCommand(program: Command): void {
     .option('--extra <n>', 'Rate limit test: requests to send beyond the limit (default: 2)')
     .option('--interval <ms>', 'Rate limit test: fixed time between request starts (default: 0)')
     .option('--limited-status <code>', 'Rate limit test: status of a limited response (default: 429)')
+    .option(
+      '--extra-header <name>',
+      'Rate limit test: response header to record besides the standard rate limit headers (repeatable)',
+      (name: string, names: string[] | undefined) => [...(names ?? []), name],
+    )
     .option('--check-recovery', 'Rate limit test: wait for the limit to reset, then send one more request')
     .option('-r, --reporter <type>', 'Reporter: cli, json', 'cli')
     .option('-o, --output <file>', 'Output file')
@@ -243,6 +249,7 @@ const RATE_LIMIT_ONLY_FLAGS: [keyof BenchmarkOptions, string][] = [
   ['extra', '--extra'],
   ['interval', '--interval'],
   ['limitedStatus', '--limited-status'],
+  ['extraHeader', '--extra-header'],
   ['checkRecovery', '--check-recovery'],
 ];
 
@@ -278,6 +285,7 @@ function parseRateLimitOptions(options: BenchmarkOptions, command: Command): Rat
     extraRequests: number(options.extra, 2),
     intervalMs: number(options.interval, 0),
     limitedStatus: number(options.limitedStatus, 429),
+    ...(options.extraHeader ? { extraHeaders: options.extraHeader } : {}),
     checkRecovery: options.checkRecovery === true,
   };
   const error = validateRateLimitTest(test);

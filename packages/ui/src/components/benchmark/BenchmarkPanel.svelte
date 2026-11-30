@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { RATE_LIMIT_HEADERS } from '@nouto/core';
+  import { rateLimitCaptureHeaders } from '@nouto/core';
   import {
     benchmarkState,
     setRunning,
@@ -91,7 +91,7 @@
         }
       : undefined,
   );
-  const tableHeaders = $derived(isRateLimit ? RATE_LIMIT_HEADERS : (bench.config.captureHeaders ?? []));
+  const tableHeaders = $derived(isRateLimit ? rateLimitCaptureHeaders(bench.rateLimitConfig) : (bench.config.captureHeaders ?? []));
 
   function handleReset() {
     resetBenchmark();

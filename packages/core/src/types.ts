@@ -658,6 +658,8 @@ export interface RateLimitTestConfig {
   limitedStatus: number;
   /** Wait for the window to reset, then send one more request */
   checkRecovery: boolean;
+  /** Response headers to record besides the standard rate limit headers */
+  extraHeaders?: string[];
 }
 
 export type RateLimitCheckState = 'pass' | 'fail' | 'warn' | 'skipped';

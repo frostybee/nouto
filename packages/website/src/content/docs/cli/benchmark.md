@@ -93,6 +93,7 @@ These options apply only with `--rate-limit`:
 | `--interval <ms>` | Time between the start of one request and the start of the next. With `0`, each request is sent when the previous one finishes. | `0` |
 | `--limited-status <code>` | Status the API returns for a limited request | `429` |
 | `--check-recovery` | Wait for the limit to reset, then send one more request | Off |
+| `--extra-header <name>` | Response header to record besides the standard rate limit headers. Repeat the flag for several headers. The values appear in the JSON output. | None |
 
 `--rate-limit` can't be combined with `--iterations`, `--concurrency`, `--delay`, `--expect-status`, or `--capture-header`. The test sets those itself.
 

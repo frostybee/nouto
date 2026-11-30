@@ -61,5 +61,6 @@ export {
   parseRetryAfterMs,
   evaluateRateLimitTest,
   hasLimitedResponse,
+  rateLimitCaptureHeaders,
 } from './services/rateLimitTest';
 export type { RateLimitEvaluationOptions } from './services/rateLimitTest';

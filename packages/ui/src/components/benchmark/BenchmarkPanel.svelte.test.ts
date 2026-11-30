@@ -190,3 +190,48 @@ describe('BenchmarkPanel: rate limit test', () => {
     expect(message.data).toEqual({ format: 'csv' });
   });
 });
+
+describe('BenchmarkPanel: extra headers in a rate limit test', () => {
+  let target: HTMLElement;
+  let instance: Record<string, unknown> | undefined;
+  let postMessage: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    initBenchmark({ requestId: 'r1', requestName: 'Req', requestMethod: 'GET', requestUrl: 'https://api.example.com' });
+    postMessage = vi.fn();
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(BenchmarkPanel, { target, props: { postMessage } });
+    flushSync();
+  });
+
+  afterEach(() => {
+    if (instance) unmount(instance);
+    instance = undefined;
+    target.remove();
+  });
+
+  const click = (label: string) => {
+    Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!.click();
+    flushSync();
+  };
+
+  it('captures them in the run and shows their column next to the standard ones', () => {
+    click('Rate limit test');
+    updateRateLimitConfig({ limit: 1, extraRequests: 1, extraHeaders: ['X-Quota-Used'] });
+    flushSync();
+    click('Run test');
+
+    const start = postMessage.mock.calls.map((c) => c[0]).find((m) => m.type === 'startBenchmark');
+    expect(start.data.config.captureHeaders).toEqual([...RATE_LIMIT_HEADERS, 'X-Quota-Used']);
+
+    setCompleted(runResult([
+      { iteration: 1, status: 200, statusText: '', duration: 10, size: 0, success: true, timestamp: 1000, headers: { 'X-Quota-Used': '1' } },
+      { iteration: 2, status: 429, statusText: '', duration: 10, size: 0, success: true, timestamp: 1100, headers: { 'X-Quota-Used': '1', 'Retry-After': '5' } },
+    ]));
+    flushSync();
+
+    const columns = Array.from(target.querySelectorAll('.iteration-section thead th.header-col')).map((th) => th.textContent);
+    expect(columns).toEqual(['Retry-After', 'X-Quota-Used']);
+  });
+});

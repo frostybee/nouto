@@ -1,6 +1,7 @@
 <script lang="ts">
   import { validateRateLimitTest } from '@nouto/core';
   import type { RateLimitTestConfig } from '../../types';
+  import InfoPopover from '../shared/InfoPopover.svelte';
 
   let { config, onUpdate, onStart }: {
     config: RateLimitTestConfig;
@@ -18,11 +19,39 @@
   }
 
   const shown = (value: number) => (Number.isNaN(value) ? '' : value);
+
+  function parseHeaderNames(text: string): string[] {
+    return text
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => name.length > 0);
+  }
+
+  // Shown when the info button next to a field is clicked
+  const info = {
+    limit:
+      'The number of requests your API is meant to allow in one window. The test passes only when exactly this many requests are accepted before the first limited response.',
+    window:
+      'How long one rate limit window lasts, in seconds. For a limit of "N requests per minute", enter 60. All the requests of the test must be sent within one window. With Check recovery on, this is also how long the test waits when the API sends no Retry-After header.',
+    extraRequests:
+      'Requests sent after the limit is reached. The API should reject every one of them. The test sends Limit plus Extra requests in total, and 2 is enough to confirm the API keeps rejecting.',
+    interval:
+      'The time from the start of one request to the start of the next. With 0, each request waits for the previous response, which keeps the requests in a predictable order. Set a value when responses are slow, so that all the requests still fit inside one window.',
+    limitedStatus:
+      'The status your API returns when it rejects a request for going over the limit. For most APIs this is 429 Too Many Requests.',
+    checkRecovery:
+      'After the last request, the test waits for the limit to reset and sends one more request, which the API should accept. The wait comes from the Retry-After header, or is one full window when the API does not send that header.',
+    extraHeaders:
+      'Other response headers to show for each request, separated by commas. The test already shows X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After, RateLimit and RateLimit-Policy when the API sends them. Add a name here when your API uses a different one, such as X-Rate-Limit-Remaining. A remaining-requests header spelled that way is also used for the "counts down to 0" check.',
+  };
 </script>
 
 <div class="config-form">
   <div class="form-row">
-    <label for="rl-limit">Limit</label>
+    <div class="field-label">
+      <label for="rl-limit">Limit</label>
+      <InfoPopover label="Limit" text={info.limit} />
+    </div>
     <input
       id="rl-limit"
       type="number"
@@ -34,7 +63,10 @@
   </div>
 
   <div class="form-row">
-    <label for="rl-window">Window (s)</label>
+    <div class="field-label">
+      <label for="rl-window">Window (s)</label>
+      <InfoPopover label="Window (s)" text={info.window} />
+    </div>
     <input
       id="rl-window"
       type="number"
@@ -45,7 +77,10 @@
   </div>
 
   <div class="form-row">
-    <label for="rl-extra">Extra requests</label>
+    <div class="field-label">
+      <label for="rl-extra">Extra requests</label>
+      <InfoPopover label="Extra requests" text={info.extraRequests} />
+    </div>
     <input
       id="rl-extra"
       type="number"
@@ -59,7 +94,10 @@
   </div>
 
   <div class="form-row">
-    <label for="rl-interval">Interval (ms)</label>
+    <div class="field-label">
+      <label for="rl-interval">Interval (ms)</label>
+      <InfoPopover label="Interval (ms)" text={info.interval} />
+    </div>
     <input
       id="rl-interval"
       type="number"
@@ -73,7 +111,10 @@
   </div>
 
   <div class="form-row">
-    <label for="rl-status">Limited status</label>
+    <div class="field-label">
+      <label for="rl-status">Limited status</label>
+      <InfoPopover label="Limited status" text={info.limitedStatus} />
+    </div>
     <input
       id="rl-status"
       type="number"
@@ -85,7 +126,10 @@
   </div>
 
   <div class="form-row">
-    <label for="rl-recovery">Check recovery</label>
+    <div class="field-label">
+      <label for="rl-recovery">Check recovery</label>
+      <InfoPopover label="Check recovery" text={info.checkRecovery} />
+    </div>
     <input
       id="rl-recovery"
       class="checkbox"
@@ -94,6 +138,22 @@
       onchange={(e) => onUpdate({ checkRecovery: (e.target as HTMLInputElement).checked })}
     />
     <span class="hint">Wait for the limit to reset, then send one more request</span>
+  </div>
+
+  <div class="form-row">
+    <div class="field-label">
+      <label for="rl-extra-headers">Extra headers</label>
+      <InfoPopover label="Extra headers" text={info.extraHeaders} />
+    </div>
+    <input
+      id="rl-extra-headers"
+      class="wide"
+      type="text"
+      placeholder="X-Rate-Limit-Remaining"
+      value={(config.extraHeaders ?? []).join(', ')}
+      onchange={(e) => onUpdate({ extraHeaders: parseHeaderNames((e.target as HTMLInputElement).value) })}
+    />
+    <span class="hint">Optional</span>
   </div>
 
   {#if error}
@@ -119,8 +179,16 @@
     gap: 0.769rem;
   }
 
+  /* The label and its info button share the first column */
+  .field-label {
+    display: flex;
+    align-items: center;
+    gap: 0.462rem;
+    flex: none;
+    width: 11.538rem;
+  }
+
   .form-row label {
-    min-width: 10rem;
     font-size: 1rem;
     color: var(--hf-foreground);
   }
@@ -133,6 +201,10 @@
     border: 1px solid var(--hf-input-border);
     border-radius: 0.308rem;
     font-size: 1rem;
+  }
+
+  .form-row input.wide {
+    width: 20rem;
   }
 
   .form-row input.checkbox {

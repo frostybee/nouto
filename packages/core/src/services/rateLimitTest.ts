@@ -27,6 +27,19 @@ export const DEFAULT_RATE_LIMIT_TEST: RateLimitTestConfig = {
   checkRecovery: false,
 };
 
+/**
+ * The response headers a test records: the standard rate limit headers, then the
+ * test's extra headers. A name already in the list, in any letter case, is not repeated.
+ */
+export function rateLimitCaptureHeaders(test: Pick<RateLimitTestConfig, 'extraHeaders'>): string[] {
+  const names = [...RATE_LIMIT_HEADERS];
+  for (const raw of test.extraHeaders ?? []) {
+    const name = raw.trim();
+    if (name && !names.some((existing) => existing.toLowerCase() === name.toLowerCase())) names.push(name);
+  }
+  return names;
+}
+
 /** Added to the wait before the recovery request, so it lands after the reset and not on it. */
 const RECOVERY_MARGIN_MS = 1000;
 
@@ -59,23 +72,40 @@ export function buildBurstConfig(test: RateLimitTestConfig): BenchmarkConfig {
     delayBetweenMs: 0,
     intervalMs: test.intervalMs,
     expectedStatus: `2xx, ${test.limitedStatus}`,
-    captureHeaders: [...RATE_LIMIT_HEADERS],
+    captureHeaders: rateLimitCaptureHeaders(test),
   };
 }
 
 /** The benchmark run that sends the one request after the wait. */
-export function buildRecoveryConfig(_test: RateLimitTestConfig): BenchmarkConfig {
+export function buildRecoveryConfig(test: RateLimitTestConfig): BenchmarkConfig {
   return {
     iterations: 1,
     concurrency: 1,
     delayBetweenMs: 0,
-    captureHeaders: [...RATE_LIMIT_HEADERS],
+    captureHeaders: rateLimitCaptureHeaders(test),
   };
 }
 
 function header(iteration: BenchmarkIteration, name: string): string | undefined {
   const key = findHeaderKey(iteration.headers, name);
   return key === undefined ? undefined : iteration.headers![key];
+}
+
+/**
+ * The captured header that reports the requests left in the window. APIs spell it
+ * several ways (X-RateLimit-Remaining, X-Rate-Limit-Remaining, RateLimit-Remaining),
+ * so names are compared without hyphens and letter case.
+ */
+function findRemainingHeader(iterations: BenchmarkIteration[]): string | undefined {
+  const normalize = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const wanted = ['xratelimitremaining', 'ratelimitremaining'];
+  for (const target of wanted) {
+    for (const iteration of iterations) {
+      const key = Object.keys(iteration.headers ?? {}).find((name) => normalize(name) === target);
+      if (key) return key;
+    }
+  }
+  return undefined;
 }
 
 /** A response that was neither limited nor an error. */
@@ -229,10 +259,11 @@ export function evaluateRateLimitTest(
     });
   }
 
-  // 4. X-RateLimit-Remaining falls with each accepted request and ends at 0
-  const remaining = beforeLimit
-    .filter((it) => isAccepted(it, test))
-    .map((it) => header(it, 'X-RateLimit-Remaining'))
+  // 4. The remaining-requests header falls with each accepted request and ends at 0
+  const acceptedBeforeLimit = beforeLimit.filter((it) => isAccepted(it, test));
+  const remainingHeader = findRemainingHeader(acceptedBeforeLimit) ?? 'X-RateLimit-Remaining';
+  const remaining = acceptedBeforeLimit
+    .map((it) => header(it, remainingHeader))
     .filter((value): value is string => value !== undefined);
   if (remaining.length === 0) {
     checks.push({
@@ -251,7 +282,7 @@ export function evaluateRateLimitTest(
     else if (!endsAtZero) detail += '. The last accepted request does not report 0';
     checks.push({
       id: 'remaining',
-      label: 'X-RateLimit-Remaining counts down to 0',
+      label: `${remainingHeader} counts down to 0`,
       state: falling && endsAtZero ? 'pass' : 'fail',
       detail,
     });
