@@ -205,10 +205,22 @@
 </div>
 
 <style>
+  /* The page itself doesn't scroll (html and body are overflow: hidden, and so is
+     the desktop content area), so the panel is the scroll container. */
   .benchmark-panel {
     padding: 0;
     color: var(--hf-foreground);
     font-family: var(--hf-font-family);
+    height: 100%;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+
+  /* Keep the content at a readable width while the scrollbar stays at the window edge */
+  .panel-toolbar,
+  .panel-content {
     max-width: 900px;
   }
 
