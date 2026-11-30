@@ -235,3 +235,85 @@ describe('BenchmarkPanel: extra headers in a rate limit test', () => {
     expect(columns).toEqual(['Retry-After', 'X-Quota-Used']);
   });
 });
+
+describe('BenchmarkPanel: rate limit results', () => {
+  let target: HTMLElement;
+  let instance: Record<string, unknown> | undefined;
+
+  beforeEach(() => {
+    initBenchmark({ requestId: 'r1', requestName: 'Req', requestMethod: 'GET', requestUrl: 'https://api.example.com' });
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(BenchmarkPanel, { target, props: { postMessage: vi.fn() } });
+    flushSync();
+  });
+
+  afterEach(() => {
+    if (instance) unmount(instance);
+    instance = undefined;
+    target.remove();
+  });
+
+  const click = (label: string) => {
+    Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!.click();
+    flushSync();
+  };
+  const cells = (selector: string) =>
+    Array.from(target.querySelectorAll(selector)).map((el) => el.textContent?.replace(/\s+/g, ' ').trim());
+
+  function runTest(statuses: number[]) {
+    click('Rate limit test');
+    updateRateLimitConfig({ limit: 3, extraRequests: 2 });
+    flushSync();
+    click('Run test');
+    setCompleted(runResult(burst(statuses)));
+    flushSync();
+  }
+
+  it('marks the requests that should have been limited as failed when the API has no limit', () => {
+    runTest([200, 200, 200, 200, 200]);
+
+    expect(cells('.iteration-section thead th')).toContain('Expected');
+    expect(cells('.iteration-section td.expected')).toEqual(['Accepted', 'Accepted', 'Accepted', '429', '429']);
+    expect(cells('.iteration-section .badge')).toEqual(['OK', 'OK', 'OK', 'FAIL', 'FAIL']);
+    expect(target.querySelectorAll('.iteration-section tr.failed')).toHaveLength(2);
+  });
+
+  it('marks every request as fine for a correct limiter', () => {
+    runTest([200, 200, 200, 429, 429]);
+    expect(cells('.iteration-section td.expected')).toEqual(['Accepted', 'Accepted', 'Accepted', '429', '429']);
+    expect(cells('.iteration-section .badge')).toEqual(['OK', 'OK', 'OK', 'OK', 'OK']);
+  });
+
+  it('shows Accepted and Limited counts in place of Success and Failed', () => {
+    runTest([200, 200, 200, 429, 429]);
+    expect(cells('.stat-card .stat-label')).toEqual(['Total', 'Accepted', 'Limited', 'Req/s']);
+    expect(cells('.stat-card.accepted .stat-value')).toEqual(['3']);
+    expect(cells('.stat-card.limited .stat-value')).toEqual(['2']);
+  });
+
+  it('states the settings the test ran with', () => {
+    runTest([200, 200, 200, 429, 429]);
+    expect(cells('.verdict-settings')).toEqual([
+      'Tested: limit of 3 requests per 60s, 5 requests sent, each request sent when the previous one finished, limited status 429, recovery check off',
+    ]);
+  });
+
+  it('shows a hint when nothing was limited, and none when the test passes', () => {
+    runTest([200, 200, 200, 200, 200]);
+    expect(cells('.verdict-hint')[0]).toContain('No request was limited. Common causes');
+    click('New Test');
+    click('Run test');
+    setCompleted(runResult(burst([200, 200, 200, 429, 429])));
+    flushSync();
+    expect(target.querySelector('.verdict-hint')).toBeNull();
+  });
+
+  it('keeps Success and Failed, and no Expected column, for a plain benchmark', () => {
+    click('Run Benchmark');
+    setCompleted(runResult(burst([200, 200])));
+    flushSync();
+    expect(cells('.stat-card .stat-label')).toEqual(['Total', 'Success', 'Failed', 'Req/s']);
+    expect(cells('.iteration-section thead th')).not.toContain('Expected');
+  });
+});

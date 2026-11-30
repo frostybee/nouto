@@ -261,3 +261,36 @@ describe('benchmark store: rate limit test', () => {
     expect(rateLimitExportData()).toBeUndefined();
   });
 });
+
+describe('benchmark store: rows of a finished rate limit test', () => {
+  beforeEach(() => {
+    initBenchmark({ requestId: 'r1', requestName: 'Req', requestMethod: 'GET', requestUrl: 'https://api.example.com' });
+    setMode('rateLimit');
+    updateRateLimitConfig({ limit: 3, extraRequests: 2 });
+  });
+
+  it('marks each row by what the test expected of it, not by the status alone', () => {
+    startRateLimitTest();
+    // Every response is a 200, which the run itself counts as a success
+    setCompleted(result(burst([200, 200, 200, 200, 200])));
+    expect(benchmarkState.iterations.map((i) => i.success)).toEqual([true, true, true, false, false]);
+  });
+
+  it('marks a recovery request that is still limited as failed', () => {
+    vi.useFakeTimers();
+    updateRateLimitConfig({ checkRecovery: true });
+    startRateLimitTest();
+    setCompleted(result(burst([200, 200, 200, 429, 429], '60')));
+    startRecovery();
+    setCompleted(recoveryRun(429));
+    vi.useRealTimers();
+
+    expect(benchmarkState.iterations.map((i) => i.success)).toEqual([true, true, true, true, true, false]);
+  });
+
+  it('exports the rows with those marks', () => {
+    startRateLimitTest();
+    setCompleted(result(burst([200, 200, 200, 200, 429])));
+    expect(rateLimitExportData()!.iterations.map((i) => i.success)).toEqual([true, true, true, false, true]);
+  });
+});

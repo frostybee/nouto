@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { rateLimitCaptureHeaders } from '@nouto/core';
+  import { rateLimitCaptureHeaders, rateLimitExpectations, countRateLimitOutcomes } from '@nouto/core';
   import {
     benchmarkState,
     setRunning,
@@ -89,6 +89,20 @@
           beforeIteration: bench.burstCount + 1,
           label: `Waited ${Math.round(bench.waitedMs / 1000)}s for the limit to reset`,
         }
+      : undefined,
+  );
+  // Results of a finished rate limit test: what each request was expected to do, and the totals
+  const showExpectations = $derived(isRateLimit && bench.rateLimitPhase === 'done' && bench.verdict !== null);
+  const expectedLabels = $derived(
+    showExpectations
+      ? rateLimitExpectations(bench.rateLimitConfig, bench.iterations, bench.burstCount).map((e) =>
+          e.expected === 'accepted' ? 'Accepted' : String(bench.rateLimitConfig.limitedStatus),
+        )
+      : undefined,
+  );
+  const outcomes = $derived(
+    showExpectations
+      ? countRateLimitOutcomes(bench.rateLimitConfig, bench.iterations.slice(0, bench.burstCount))
       : undefined,
   );
   const tableHeaders = $derived(isRateLimit ? rateLimitCaptureHeaders(bench.rateLimitConfig) : (bench.config.captureHeaders ?? []));
@@ -186,10 +200,10 @@
         {/if}
       </div>
       {#if isRateLimit && bench.verdict}
-        <RateLimitVerdict verdict={bench.verdict} />
+        <RateLimitVerdict verdict={bench.verdict} config={bench.rateLimitConfig} />
       {/if}
       {#if bench.statistics}
-        <BenchmarkStatisticsTable statistics={bench.statistics} />
+        <BenchmarkStatisticsTable statistics={bench.statistics} {outcomes} />
       {/if}
       {#if bench.distribution.length > 0 && !isRateLimit}
         <BenchmarkDistributionChart distribution={bench.distribution} />
@@ -199,6 +213,7 @@
         captureHeaders={tableHeaders}
         hideEmptyHeaders={isRateLimit}
         separator={recoverySeparator}
+        expected={expectedLabels}
       />
     {/if}
   </div>

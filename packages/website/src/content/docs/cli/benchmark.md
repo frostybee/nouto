@@ -115,6 +115,7 @@ The command prints the verdict and one line per check:
   ─────────────────────────────────
   Verdict:     PASS
   Summary:     3 requests accepted, first 429 at request 4 (+12ms), Retry-After: 60
+  Tested:      limit of 3 requests per 60s, 5 requests sent, each request sent when the previous one finished, limited status 429, recovery check off
   Statuses:    200 ×3 (3ms), 429 ×2 (1ms)
 
   PASS  Exactly 3 requests accepted before the first 429
@@ -135,7 +136,9 @@ The verdict is `PASS` when exactly `--rate-limit` requests are accepted, every l
 
 With `--check-recovery`, the command waits for the `Retry-After` value of the last limited response plus one second, or one full window plus one second when the API doesn't send the header. A 60-second window makes the command run for about a minute.
 
-With `--reporter json`, the output is the benchmark result of the requests, with the recovery request appended to `iterations` and a `rateLimitTest` object that holds the settings (`config`), the `verdict`, and `waitedMs` when the command waited.
+When no request was limited, or when fewer requests were accepted than the limit, the command prints a `Hint:` line after the checks with the usual causes.
+
+With `--reporter json`, the output is the benchmark result of the requests, with the recovery request appended to `iterations` and a `rateLimitTest` object that holds the settings (`config`), the `verdict`, and `waitedMs` when the command waited. In `iterations`, `success` is `true` when the request did what the test expected: accepted for the first `--rate-limit` requests and the recovery request, limited for the rest. The verdict's `hint` field holds the hint, when there is one.
 
 ### Check statuses without a verdict
 

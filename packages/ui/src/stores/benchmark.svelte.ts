@@ -1,5 +1,6 @@
 import {
   DEFAULT_RATE_LIMIT_TEST,
+  applyRateLimitExpectations,
   buildBurstConfig,
   buildRecoveryConfig,
   evaluateRateLimitTest,
@@ -214,8 +215,12 @@ export function cancelRateLimitWait() {
 }
 
 function finishRateLimitTest(options: { recoveryIteration?: BenchmarkIteration; recoveryCancelled?: boolean } = {}) {
+  const test = benchmarkState.rateLimitConfig;
   const burst = benchmarkState.iterations.slice(0, benchmarkState.burstCount);
-  benchmarkState.verdict = evaluateRateLimitTest(benchmarkState.rateLimitConfig, burst, options);
+  benchmarkState.verdict = evaluateRateLimitTest(test, burst, options);
+  // The run marks every 2xx and every limited response as a success. Mark each row
+  // by what the test expected of it, so a request that should have been limited shows as failed.
+  benchmarkState.iterations = applyRateLimitExpectations(test, benchmarkState.iterations, benchmarkState.burstCount);
   benchmarkState.rateLimitPhase = 'done';
   benchmarkState.waitUntil = null;
   benchmarkState.status = 'completed';

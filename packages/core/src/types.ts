@@ -675,6 +675,14 @@ export interface RateLimitTestVerdict {
   passed: boolean;
   summary: string;
   checks: RateLimitCheck[];
+  /** What to look at next, for results with a common cause */
+  hint?: string;
+}
+
+/** What a rate limit test expected of one request, and whether the response matched */
+export interface RateLimitExpectation {
+  expected: 'accepted' | 'limited';
+  met: boolean;
 }
 
 export interface BenchmarkIteration {

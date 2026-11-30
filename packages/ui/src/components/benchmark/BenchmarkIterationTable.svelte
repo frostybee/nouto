@@ -2,13 +2,15 @@
   import { elapsedMs } from '@nouto/core';
   import type { BenchmarkIteration } from '../../types';
 
-  let { iterations, captureHeaders = [], hideEmptyHeaders = false, separator }: {
+  let { iterations, captureHeaders = [], hideEmptyHeaders = false, separator, expected }: {
     iterations: BenchmarkIteration[];
     captureHeaders?: string[];
     /** Leave out a captured header's column when no iteration has a value for it */
     hideEmptyHeaders?: boolean;
     /** A full-width row shown before the iteration with this number */
     separator?: { beforeIteration: number; label: string };
+    /** What a rate limit test expected of each iteration, by position; adds an Expected column */
+    expected?: string[];
   } = $props();
 
   const headerColumns = $derived(
@@ -16,7 +18,7 @@
       ? captureHeaders.filter((name) => iterations.some((iter) => iter.headers?.[name] !== undefined))
       : captureHeaders,
   );
-  const columnCount = $derived(7 + headerColumns.length);
+  const columnCount = $derived(7 + headerColumns.length + (expected ? 1 : 0));
 
   // Send time of each request, as an offset from the first one
   const elapsed = $derived(elapsedMs(iterations));
@@ -36,6 +38,9 @@
           {#each headerColumns as name}
             <th class="header-col">{name}</th>
           {/each}
+          {#if expected}
+            <th>Expected</th>
+          {/if}
           <th>Result</th>
           <th>Error</th>
         </tr>
@@ -56,6 +61,9 @@
             {#each headerColumns as name}
               <td class="header-col">{iter.headers?.[name] ?? '-'}</td>
             {/each}
+            {#if expected}
+              <td class="expected">{expected[i] ?? ''}</td>
+            {/if}
             <td>
               <span class="badge" class:pass={iter.success} class:fail={!iter.success}>
                 {iter.success ? 'OK' : 'FAIL'}
@@ -127,6 +135,11 @@
   .header-col {
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+  }
+
+  .expected {
+    white-space: nowrap;
+    color: var(--hf-descriptionForeground);
   }
 
   tr.separator td {

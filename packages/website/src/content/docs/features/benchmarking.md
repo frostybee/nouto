@@ -99,7 +99,14 @@ With **Interval (ms)** at `0`, each request waits for the previous response, so 
 
 ### Read the verdict
 
-When the test ends, the **Rate limit verdict** section shows **PASS** or **FAIL**, a one-line summary such as `3 requests accepted, first 429 at request 4 (+310ms), Retry-After: 60`, and these checks:
+When the test ends, the **Rate limit verdict** section shows **PASS** or **FAIL** and a one-line summary such as `3 requests accepted, first 429 at request 4 (+310ms), Retry-After: 60`. A **Tested** line under the summary repeats the settings the test ran with, so a screenshot of the results states what was tested.
+
+For two common results, a hint follows the settings:
+
+- When no request was limited, the hint lists the usual causes: the real limit is higher than the one you entered, the limiter isn't enabled on the route, or it counts requests per API key or user and the request doesn't send one.
+- When fewer requests were accepted than the limit, the hint reminds you that earlier requests in the same window count too, including a previous run of the test. Wait for the window to reset and run the test again.
+
+The verdict has these checks:
 
 | Check | Passes when | Counts toward the verdict |
 |-------|-------------|---------------------------|
@@ -112,7 +119,11 @@ When the test ends, the **Rate limit verdict** section shows **PASS** or **FAIL*
 
 Each check shows what the test observed, for example `4 requests accepted before the first 429, expected 3`.
 
-Below the verdict, the **Status codes** row and the iteration table show the same details as a benchmark. The table has a column for each of these headers that at least one response sent: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`, `RateLimit`, and `RateLimit-Policy`. If your API uses other header names, list them in **Extra headers** to give them columns too.
+Below the verdict, the **Statistics** section shows **Accepted** and **Limited** counts in place of **Success** and **Failed**.
+
+The iteration table has an **Expected** column that states what the test expected of each request: `Accepted` for the first **Limit** requests and for the recovery request, and the limited status, such as `429`, for the rest. **Result** shows `OK` when the response matched and `FAIL` when it didn't. A request that returned 200 when the test expected a 429 is marked `FAIL`, which shows which requests broke the limit.
+
+The **Status codes** row and the other columns show the same details as a benchmark. The table has a column for each of these headers that at least one response sent: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`, `RateLimit`, and `RateLimit-Policy`. If your API uses other header names, list them in **Extra headers** to give them columns too.
 
 ### Check that the limit resets
 

@@ -4,6 +4,7 @@ import type {
   BenchmarkConfig,
   BenchmarkIteration,
   RateLimitCheck,
+  RateLimitExpectation,
   RateLimitTestConfig,
   RateLimitTestVerdict,
 } from '../types';
@@ -334,7 +335,81 @@ export function evaluateRateLimitTest(
     if (firstRetryAfter !== undefined) summary += `, Retry-After: ${firstRetryAfter}`;
   }
 
-  return { passed: acceptedPass && limitedPass && !recoveryFailed, summary, checks };
+  // A hint for the two results that most often have a cause outside the limiter's logic
+  let hint: string | undefined;
+  if (firstLimitedIndex === -1 && !unexpected) {
+    hint =
+      `No request was limited. Common causes: the real limit is higher than ${test.limit}, ` +
+      'the limiter is not enabled on this route, or it counts requests per API key or user ' +
+      'and this request does not send one.';
+  } else if (firstLimitedIndex !== -1 && !unexpected && acceptedCount < test.limit) {
+    hint =
+      'Fewer requests were accepted than the limit. Requests sent earlier in the same window count too, ' +
+      'including a previous run of this test. Wait for the window to reset and run the test again ' +
+      'before concluding that the limit is wrong.';
+  }
+
+  return {
+    passed: acceptedPass && limitedPass && !recoveryFailed,
+    summary,
+    checks,
+    ...(hint ? { hint } : {}),
+  };
+}
+
+/**
+ * What the test expected of each request, in the order given: the first `limit`
+ * requests accepted, the rest of the burst limited, and the recovery request
+ * (any request after the burst) accepted.
+ */
+export function rateLimitExpectations(
+  test: RateLimitTestConfig,
+  iterations: BenchmarkIteration[],
+  burstCount: number = iterations.length,
+): RateLimitExpectation[] {
+  return iterations.map((iteration) => {
+    const inBurst = iteration.iteration <= burstCount;
+    const expected: RateLimitExpectation['expected'] =
+      inBurst && iteration.iteration > test.limit ? 'limited' : 'accepted';
+    const met = expected === 'accepted' ? isAccepted(iteration, test) : isLimited(iteration, test);
+    return { expected, met };
+  });
+}
+
+/**
+ * Set each iteration's `success` to whether it did what the test expected.
+ * The benchmark run counts every 2xx and every limited status as success, which
+ * would mark a request as fine when it was accepted but should have been limited.
+ */
+export function applyRateLimitExpectations(
+  test: RateLimitTestConfig,
+  iterations: BenchmarkIteration[],
+  burstCount: number = iterations.length,
+): BenchmarkIteration[] {
+  const expectations = rateLimitExpectations(test, iterations, burstCount);
+  return iterations.map((iteration, i) => ({ ...iteration, success: expectations[i].met }));
+}
+
+/** How many responses were accepted, limited, or neither (errors and other statuses). */
+export function countRateLimitOutcomes(
+  test: RateLimitTestConfig,
+  iterations: BenchmarkIteration[],
+): { accepted: number; limited: number; other: number } {
+  const accepted = iterations.filter((it) => isAccepted(it, test)).length;
+  const limited = iterations.filter((it) => isLimited(it, test)).length;
+  return { accepted, limited, other: iterations.length - accepted - limited };
+}
+
+/** The settings of a test in one line, for the results view and reports. */
+export function describeRateLimitTest(test: RateLimitTestConfig): string {
+  const parts = [
+    `limit of ${plural(test.limit, 'request')} per ${test.windowSeconds}s`,
+    `${plural(test.limit + test.extraRequests, 'request')} sent`,
+    test.intervalMs > 0 ? `${test.intervalMs}ms between request starts` : 'each request sent when the previous one finished',
+    `limited status ${test.limitedStatus}`,
+    `recovery check ${test.checkRecovery ? 'on' : 'off'}`,
+  ];
+  return parts.join(', ');
 }
 
 /** Whether the burst hit the limit, so there is a reset worth waiting for. */

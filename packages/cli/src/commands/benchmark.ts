@@ -16,6 +16,8 @@ import {
   recoveryWaitMs,
   evaluateRateLimitTest,
   hasLimitedResponse,
+  applyRateLimitExpectations,
+  describeRateLimitTest,
 } from '@nouto/core/services';
 import type {
   EnvironmentsData,
@@ -348,18 +350,28 @@ async function executeRateLimitTest(
     console.log(chalk.dim('  ─────────────────────────────────'));
     console.log(`  Verdict:     ${verdict.passed ? chalk.green('PASS') : chalk.red('FAIL')}`);
     console.log(`  Summary:     ${verdict.summary}`);
+    console.log(`  Tested:      ${describeRateLimitTest(test)}`);
     console.log(`  Statuses:    ${statusCodes || 'none'}`);
     console.log();
     for (const check of verdict.checks) {
       console.log(`  ${CHECK_MARKS[check.state]}  ${check.label}`);
       console.log(chalk.dim(`        ${check.detail}`));
     }
+    if (verdict.hint) {
+      console.log();
+      console.log(`  ${chalk.yellow('Hint:')} ${verdict.hint}`);
+    }
     console.log();
   } else {
     const output = JSON.stringify(
       {
         ...burst,
-        iterations: recoveryIteration ? [...burst.iterations, recoveryIteration] : burst.iterations,
+        // Each iteration's `success` says whether it did what the test expected of it
+        iterations: applyRateLimitExpectations(
+          test,
+          recoveryIteration ? [...burst.iterations, recoveryIteration] : burst.iterations,
+          burst.iterations.length,
+        ),
         rateLimitTest: { config: test, verdict, ...(waitedMs !== undefined ? { waitedMs } : {}) },
       },
       null,

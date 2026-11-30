@@ -52,6 +52,10 @@ export {
   evaluateRateLimitTest,
   hasLimitedResponse,
   rateLimitCaptureHeaders,
+  rateLimitExpectations,
+  applyRateLimitExpectations,
+  countRateLimitOutcomes,
+  describeRateLimitTest,
 } from './rateLimitTest';
 export type { RateLimitEvaluationOptions } from './rateLimitTest';
 export type {

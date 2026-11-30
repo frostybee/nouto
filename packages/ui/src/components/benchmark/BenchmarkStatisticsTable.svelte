@@ -1,7 +1,14 @@
 <script lang="ts">
   import type { BenchmarkStatistics } from '../../types';
 
-  let { statistics }: { statistics: BenchmarkStatistics } = $props();
+  let { statistics, outcomes }: {
+    statistics: BenchmarkStatistics;
+    /**
+     * Shown in place of the Success and Failed cards. A rate limit test counts
+     * accepted and limited responses; "failed" would be the wrong word for a correct 429.
+     */
+    outcomes?: { accepted: number; limited: number };
+  } = $props();
 
   function fmt(ms: number): string {
     if (ms < 1) return '<1ms';
@@ -19,14 +26,25 @@
       <div class="stat-label">Total</div>
       <div class="stat-value">{statistics.totalIterations}</div>
     </div>
-    <div class="stat-card success">
-      <div class="stat-label">Success</div>
-      <div class="stat-value">{statistics.successCount}</div>
-    </div>
-    <div class="stat-card fail">
-      <div class="stat-label">Failed</div>
-      <div class="stat-value">{statistics.failCount}</div>
-    </div>
+    {#if outcomes}
+      <div class="stat-card accepted">
+        <div class="stat-label">Accepted</div>
+        <div class="stat-value">{outcomes.accepted}</div>
+      </div>
+      <div class="stat-card limited">
+        <div class="stat-label">Limited</div>
+        <div class="stat-value">{outcomes.limited}</div>
+      </div>
+    {:else}
+      <div class="stat-card success">
+        <div class="stat-label">Success</div>
+        <div class="stat-value">{statistics.successCount}</div>
+      </div>
+      <div class="stat-card fail">
+        <div class="stat-label">Failed</div>
+        <div class="stat-value">{statistics.failCount}</div>
+      </div>
+    {/if}
     <div class="stat-card">
       <div class="stat-label">Req/s</div>
       <div class="stat-value">{statistics.requestsPerSecond.toFixed(2)}</div>
@@ -113,6 +131,15 @@
 
   .stat-card.fail {
     border-top: 0.231rem solid #f93e3e;
+  }
+
+  /* Neither outcome is good or bad on its own, so these cards avoid green and red */
+  .stat-card.accepted {
+    border-top: 0.231rem solid #61affe;
+  }
+
+  .stat-card.limited {
+    border-top: 0.231rem solid #fca130;
   }
 
   .stat-label {

@@ -1,7 +1,12 @@
 <script lang="ts">
-  import type { RateLimitCheckState, RateLimitTestVerdict } from '../../types';
+  import { describeRateLimitTest } from '@nouto/core';
+  import type { RateLimitCheckState, RateLimitTestConfig, RateLimitTestVerdict } from '../../types';
 
-  let { verdict }: { verdict: RateLimitTestVerdict } = $props();
+  let { verdict, config }: {
+    verdict: RateLimitTestVerdict;
+    /** The settings the test ran with, shown under the summary */
+    config?: RateLimitTestConfig;
+  } = $props();
 
   // The word carries the state for screen readers and when colours are not visible
   const stateLabel: Record<RateLimitCheckState, string> = {
@@ -20,6 +25,12 @@
     </span>
     <span class="verdict-summary">{verdict.summary}</span>
   </div>
+  {#if config}
+    <div class="verdict-settings">Tested: {describeRateLimitTest(config)}</div>
+  {/if}
+  {#if verdict.hint}
+    <div class="verdict-hint">{verdict.hint}</div>
+  {/if}
 
   <ul class="checks">
     {#each verdict.checks as check (check.id)}
@@ -51,7 +62,7 @@
     display: flex;
     align-items: center;
     gap: 0.769rem;
-    margin-bottom: 0.923rem;
+    margin-bottom: 0.615rem;
   }
 
   .verdict-badge {
@@ -74,6 +85,22 @@
   .verdict-summary {
     font-size: 1rem;
     font-variant-numeric: tabular-nums;
+  }
+
+  .verdict-settings {
+    font-size: 0.923rem;
+    color: var(--hf-descriptionForeground);
+    margin-bottom: 0.923rem;
+  }
+
+  .verdict-hint {
+    font-size: 0.923rem;
+    line-height: 1.5;
+    padding: 0.615rem 0.769rem;
+    margin-bottom: 0.923rem;
+    border-left: 0.231rem solid #fca130;
+    background: rgba(252, 161, 48, 0.1);
+    border-radius: 0 0.231rem 0.231rem 0;
   }
 
   .checks {

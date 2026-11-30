@@ -9,6 +9,10 @@ import {
   evaluateRateLimitTest,
   hasLimitedResponse,
   rateLimitCaptureHeaders,
+  rateLimitExpectations,
+  applyRateLimitExpectations,
+  countRateLimitOutcomes,
+  describeRateLimitTest,
 } from './rateLimitTest';
 import type { BenchmarkIteration, RateLimitTestConfig, RateLimitTestVerdict } from '../types';
 
@@ -353,6 +357,81 @@ describe('evaluateRateLimitTest', () => {
       expect(check(verdict, 'recovery').detail).toBe('Not run, because no request was limited');
       expect(verdict.passed).toBe(false);
     });
+  });
+});
+
+describe('hints', () => {
+  it('lists common causes when no request was limited', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 200, 200]));
+    expect(verdict.hint).toBe(
+      'No request was limited. Common causes: the real limit is higher than 3, the limiter is not enabled ' +
+        'on this route, or it counts requests per API key or user and this request does not send one.',
+    );
+  });
+
+  it('points at earlier requests in the window when too few were accepted', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 429, 429, 429, 429]));
+    expect(verdict.hint).toContain('Requests sent earlier in the same window count too');
+    expect(evaluateRateLimitTest(test3, burst([429, 429, 429, 429, 429])).hint).toContain('run the test again');
+  });
+
+  it('gives no hint for a passing test, a limit that is too high, or an error', () => {
+    expect(evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429]))).not.toHaveProperty('hint');
+    expect(evaluateRateLimitTest(test3, burst([200, 200, 200, 200, 429]))).not.toHaveProperty('hint');
+    expect(evaluateRateLimitTest(test3, burst([200, 500, 200, 429, 429]))).not.toHaveProperty('hint');
+    expect(evaluateRateLimitTest(test3, burst([500, 500, 500, 500, 500]))).not.toHaveProperty('hint');
+  });
+});
+
+describe('rateLimitExpectations', () => {
+  const summary = (statuses: number[], burstCount?: number) =>
+    rateLimitExpectations(test3, burst(statuses), burstCount).map((e) => `${e.expected}:${e.met ? 'met' : 'missed'}`);
+
+  it('expects the first limit requests accepted and the rest limited', () => {
+    expect(summary([200, 200, 200, 429, 429])).toEqual([
+      'accepted:met', 'accepted:met', 'accepted:met', 'limited:met', 'limited:met',
+    ]);
+  });
+
+  it('flags requests that were accepted but should have been limited', () => {
+    expect(summary([200, 200, 200, 200, 200])).toEqual([
+      'accepted:met', 'accepted:met', 'accepted:met', 'limited:missed', 'limited:missed',
+    ]);
+  });
+
+  it('flags requests that were limited too early, and errors', () => {
+    expect(summary([200, 429, 0, 429, 500])).toEqual([
+      'accepted:met', 'accepted:missed', 'accepted:missed', 'limited:met', 'limited:missed',
+    ]);
+  });
+
+  it('expects a request after the burst, the recovery request, to be accepted', () => {
+    expect(summary([200, 200, 200, 429, 429, 200], 5)[5]).toBe('accepted:met');
+    expect(summary([200, 200, 200, 429, 429, 429], 5)[5]).toBe('accepted:missed');
+  });
+
+  it('applyRateLimitExpectations sets success to whether the expectation was met', () => {
+    const applied = applyRateLimitExpectations(test3, burst([200, 200, 200, 200, 429]));
+    expect(applied.map((it) => it.success)).toEqual([true, true, true, false, true]);
+    expect(applied[3].status).toBe(200);
+  });
+});
+
+describe('countRateLimitOutcomes', () => {
+  it('counts accepted, limited and other responses', () => {
+    expect(countRateLimitOutcomes(test3, burst([200, 201, 429, 500, 0, 429]))).toEqual({ accepted: 2, limited: 2, other: 2 });
+  });
+});
+
+describe('describeRateLimitTest', () => {
+  it('states the settings in one line', () => {
+    expect(describeRateLimitTest(test3)).toBe(
+      'limit of 3 requests per 60s, 5 requests sent, each request sent when the previous one finished, ' +
+        'limited status 429, recovery check off',
+    );
+    expect(describeRateLimitTest({ ...test3, limit: 1, intervalMs: 200, checkRecovery: true })).toBe(
+      'limit of 1 request per 60s, 3 requests sent, 200ms between request starts, limited status 429, recovery check on',
+    );
   });
 });
 
