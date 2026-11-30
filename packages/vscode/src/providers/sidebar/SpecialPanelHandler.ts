@@ -1,5 +1,10 @@
 import * as vscode from 'vscode';
-import type { BenchmarkService, MockServerService, MockStorageService } from '@nouto/core/services';
+import type {
+  BenchmarkService,
+  MockServerService,
+  MockStorageService,
+  RateLimitExportPayload,
+} from '@nouto/core/services';
 import {
   MockStorageService as MockStorageServiceClass,
   buildBenchmarkExport,
@@ -400,13 +405,17 @@ export class SpecialPanelHandler {
               this.ui?.showInfo('Run a benchmark before exporting its results.');
               break;
             }
+            // A rate limit test spans two runs, so the panel sends its combined results.
+            // `lastResult` alone would be the one-request recovery run.
+            const rateLimit: RateLimitExportPayload | undefined = message.data.rateLimitTest;
             const file = buildBenchmarkExport(format, {
               requestName: lastResult.requestName || request.name,
               method: lastResult.method,
               url: lastResult.url,
-              config: lastResult.config,
-              statistics: lastResult.statistics,
-              iterations: lastResult.iterations,
+              config: rateLimit?.benchmarkConfig ?? lastResult.config,
+              statistics: rateLimit ? rateLimit.statistics : lastResult.statistics,
+              iterations: rateLimit?.iterations ?? lastResult.iterations,
+              ...(rateLimit ? { rateLimitTest: { config: rateLimit.config, verdict: rateLimit.verdict } } : {}),
             });
             const uri = await vscode.window.showSaveDialog({
               defaultUri: vscode.Uri.file(file.fileName),

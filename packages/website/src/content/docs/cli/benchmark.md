@@ -1,6 +1,6 @@
 ---
 title: "CLI: Benchmark"
-description: Send one saved request repeatedly from the Nouto CLI and report latency percentiles, requests per second, and status codes.
+description: Send one saved request repeatedly from the Nouto CLI to report latency percentiles, requests per second, and status codes, or to test a rate limit.
 sidebar:
   order: 2
 ---
@@ -79,9 +79,64 @@ The command prints a summary like this:
 
 `Total` is the wall-clock time of the whole benchmark, and `RPS` is the number of iterations divided by that time. `Statuses` lists each response status with the number of responses and their mean response time. Requests that got no response are listed as `Error`. The latency statistics include failed iterations.
 
-## Check a rate limit
+## Test a rate limit
 
-To check a rate limit in CI, send more requests than the limit allows and count 429 as an expected status. This example assumes an endpoint that allows 3 requests per minute:
+Pass `--rate-limit` to run a rate limit test in place of a benchmark. The test sends more requests than the limit allows, checks which ones the API accepts, and exits with `0` only when the limit is enforced.
+
+These options apply only with `--rate-limit`:
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--rate-limit <n>` | Number of requests the API allows per window. Turns the test on. | None |
+| `--window <s>` | Length of the window in seconds | `60` |
+| `--extra <n>` | Requests to send beyond the limit | `2` |
+| `--interval <ms>` | Time between the start of one request and the start of the next. With `0`, each request is sent when the previous one finishes. | `0` |
+| `--limited-status <code>` | Status the API returns for a limited request | `429` |
+| `--check-recovery` | Wait for the limit to reset, then send one more request | Off |
+
+`--rate-limit` can't be combined with `--iterations`, `--concurrency`, `--delay`, `--expect-status`, or `--capture-header`. The test sets those itself.
+
+This example tests an endpoint that allows 3 requests per minute:
+
+```bash
+nouto benchmark api-tests.nouto.json \
+  --request "Get Users" \
+  --rate-limit 3 \
+  --window 60
+```
+
+The command prints the verdict and one line per check:
+
+```text
+  Rate limit test: Get Users (GET https://api.example.com/users)
+  Limit: 3 per 60s, sending 5 requests
+
+  ─────────────────────────────────
+  Verdict:     PASS
+  Summary:     3 requests accepted, first 429 at request 4 (+12ms), Retry-After: 60
+  Statuses:    200 ×3 (3ms), 429 ×2 (1ms)
+
+  PASS  Exactly 3 requests accepted before the first 429
+        3 requests accepted, then request 4 returned 429
+  PASS  Every later request returns 429
+        2 requests returned 429
+  PASS  Retry-After on limited responses
+        Retry-After: 60
+  PASS  X-RateLimit-Remaining counts down to 0
+        Values on accepted requests: 2, 1, 0
+  SKIP  The limit resets after the wait
+        Check recovery is off
+```
+
+The verdict is `PASS` when exactly `--rate-limit` requests are accepted, every later request returns the limited status, and the recovery request is accepted if `--check-recovery` is set. The `Retry-After` and `X-RateLimit-Remaining` checks are reported but don't change the verdict. [Read the verdict](/features/benchmarking#read-the-verdict) describes each check.
+
+With `--check-recovery`, the command waits for the `Retry-After` value of the last limited response plus one second, or one full window plus one second when the API doesn't send the header. A 60-second window makes the command run for about a minute.
+
+With `--reporter json`, the output is the benchmark result of the requests, with the recovery request appended to `iterations` and a `rateLimitTest` object that holds the settings (`config`), the `verdict`, and `waitedMs` when the command waited.
+
+### Check statuses without a verdict
+
+To record rate limit headers during an ordinary benchmark, or to accept 429 responses without asserting how many there are, use `--expect-status` and `--capture-header`:
 
 ```bash
 nouto benchmark api-tests.nouto.json \
@@ -92,16 +147,7 @@ nouto benchmark api-tests.nouto.json \
   --capture-header Retry-After
 ```
 
-The command exits with `0` when every response is a 2xx or a 429, and the summary shows the split:
-
-```text
-  Results:     5 passed, 0 failed
-  Statuses:    200 ×3 (4ms), 429 ×2 (1ms)
-```
-
-Without `--expect-status`, the two 429 responses count as failures and the command exits with `1`.
-
-`--expect-status` doesn't check how many responses returned each status. If the endpoint doesn't limit the requests, all five return 200 and the command still exits with `0`. To assert the split, use `--reporter json` and read `statistics.statusBreakdown`.
+The command exits with `0` when every response is a 2xx or a 429. It doesn't check how many responses returned each status, so an endpoint that never limits also exits with `0`.
 
 ## Concurrency
 
@@ -125,7 +171,7 @@ The JSON object has these fields:
 | Field | Content |
 |-------|---------|
 | `requestName`, `method`, `url` | The request, with variables resolved in `url` |
-| `config` | The `iterations`, `concurrency`, and `delayBetweenMs` values used, plus `captureHeaders` and `expectedStatus` when set |
+| `config` | The `iterations`, `concurrency`, and `delayBetweenMs` values used, plus `captureHeaders`, `expectedStatus`, and `intervalMs` when set |
 | `startedAt`, `completedAt` | ISO 8601 timestamps |
 | `statistics` | `totalIterations`, `successCount`, `failCount`, `min`, `max`, `mean`, `median`, `p50`, `p75`, `p90`, `p95`, `p99`, `totalDuration`, `requestsPerSecond`, and `statusBreakdown` |
 | `statistics.statusBreakdown` | One entry per response status, sorted by status, with `status`, `count`, `mean` (milliseconds), and `success`. Status `0` is a request that got no response. |
@@ -136,4 +182,4 @@ Without `--output`, the JSON goes to stdout after two header lines, so the outpu
 
 ## Exit codes
 
-`nouto benchmark` exits with `1` when at least one iteration fails, with `5` when no request matches `--request`, and with `7` when the `--expect-status` value isn't valid. [Exit codes](/cli/#exit-codes) lists the other codes.
+`nouto benchmark` exits with `1` when at least one iteration fails, or when a rate limit test's verdict is `FAIL`. It exits with `5` when no request matches `--request`, and with `7` when the `--expect-status` value or the rate limit test options aren't valid. [Exit codes](/cli/#exit-codes) lists the other codes.

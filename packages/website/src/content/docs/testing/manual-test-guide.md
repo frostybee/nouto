@@ -2104,6 +2104,41 @@ node server.js
 
 `- [ ] Pass`
 
+### 21.9 Rate Limit Test Against an Endpoint With No Limit
+
+**Steps:**
+1. Set up a request: Method = **GET**, URL = `https://httpbin.org/get`
+2. Open the Benchmark panel and click **Rate limit test**.
+3. Set **Limit** to `3` and leave the other fields at their defaults.
+4. Click **Run test**.
+
+**Expected:** Five requests are sent. The **Rate limit verdict** section shows **FAIL** with the summary `5 requests accepted, none limited`. The first check reads `All 5 requests were accepted. No request returned 429`, and the other checks are **Skipped**.
+
+`- [ ] Pass`
+
+### 21.10 Rate Limit Test Against a Limited Endpoint
+
+Use an API of your own that limits requests, with a short window such as 3 requests per 10 seconds.
+
+**Steps:**
+1. Open the request for the limited endpoint, then open the Benchmark panel and click **Rate limit test**.
+2. Set **Limit** and **Window (s)** to the endpoint's limit and window.
+3. Turn on **Check recovery** and click **Run test**.
+
+**Expected:** After the requests, the panel shows `Waiting Ns for the limit to reset` and counts down. When the countdown ends, one more request is sent. The verdict shows **PASS**, the summary names the first limited request, and the iteration table shows the last request after a row that reads `Waited Ns for the limit to reset`. Only the rate limit headers the API sends have a column.
+
+`- [ ] Pass`
+
+### 21.11 Rate Limit Test Validation and Cancel
+
+**Steps:**
+1. In **Rate limit test**, set **Limit** to `3`, **Window (s)** to `1`, and **Interval (ms)** to `1000`.
+2. Set **Interval (ms)** back to `0` and **Window (s)** to `60`. Against the limited endpoint from 21.10, turn on **Check recovery**, click **Run test**, and click **Cancel** during the countdown.
+
+**Expected:** After step 1, an error says the requests take as long as the window and **Run test** is disabled. After step 2, the results show a **Cancelled** badge, the verdict for the requests that were sent, and the last check reads `Cancelled before the recovery request finished`.
+
+`- [ ] Pass`
+
 ---
 
 ## Section 22: OpenAPI Editor
@@ -2796,7 +2831,7 @@ After completing all sections, count your results:
 | 18 | GraphQL Subscriptions | 4 | __ | __ |
 | 19 | gRPC | 10 | __ | __ |
 | 20 | Mock Server | 8 | __ | __ |
-| 21 | Benchmarking | 8 | __ | __ |
+| 21 | Benchmarking | 11 | __ | __ |
 | 22 | OpenAPI Editor | 6 | __ | __ |
 | 23 | Code Generation | 3 | __ | __ |
 | 24 | Import Collections | 11 | __ | __ |

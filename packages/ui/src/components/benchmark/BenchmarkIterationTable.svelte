@@ -2,10 +2,21 @@
   import { elapsedMs } from '@nouto/core';
   import type { BenchmarkIteration } from '../../types';
 
-  let { iterations, captureHeaders = [] }: {
+  let { iterations, captureHeaders = [], hideEmptyHeaders = false, separator }: {
     iterations: BenchmarkIteration[];
     captureHeaders?: string[];
+    /** Leave out a captured header's column when no iteration has a value for it */
+    hideEmptyHeaders?: boolean;
+    /** A full-width row shown before the iteration with this number */
+    separator?: { beforeIteration: number; label: string };
   } = $props();
+
+  const headerColumns = $derived(
+    hideEmptyHeaders
+      ? captureHeaders.filter((name) => iterations.some((iter) => iter.headers?.[name] !== undefined))
+      : captureHeaders,
+  );
+  const columnCount = $derived(7 + headerColumns.length);
 
   // Send time of each request, as an offset from the first one
   const elapsed = $derived(elapsedMs(iterations));
@@ -22,7 +33,7 @@
           <th>Status</th>
           <th>Duration</th>
           <th>Size</th>
-          {#each captureHeaders as name}
+          {#each headerColumns as name}
             <th class="header-col">{name}</th>
           {/each}
           <th>Result</th>
@@ -31,13 +42,18 @@
       </thead>
       <tbody>
         {#each iterations as iter, i}
+          {#if separator && iter.iteration === separator.beforeIteration}
+            <tr class="separator">
+              <td colspan={columnCount}>{separator.label}</td>
+            </tr>
+          {/if}
           <tr class:failed={!iter.success}>
             <td class="num">{iter.iteration}</td>
             <td class="num">+{elapsed[i]}ms</td>
             <td>{iter.status || '-'}</td>
             <td class="num">{iter.duration}ms</td>
             <td class="num">{iter.size > 0 ? `${(iter.size / 1024).toFixed(1)}KB` : '-'}</td>
-            {#each captureHeaders as name}
+            {#each headerColumns as name}
               <td class="header-col">{iter.headers?.[name] ?? '-'}</td>
             {/each}
             <td>
@@ -111,6 +127,13 @@
   .header-col {
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+  }
+
+  tr.separator td {
+    text-align: center;
+    font-size: 0.846rem;
+    color: var(--hf-descriptionForeground);
+    background: var(--hf-editor-background);
   }
 
   tr.failed {

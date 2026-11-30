@@ -636,6 +636,43 @@ export interface BenchmarkConfig {
   captureHeaders?: string[];
   /** Statuses that count as success, e.g. "2xx, 429". Empty: any status below 400 */
   expectedStatus?: string;
+  /**
+   * Fixed time in ms between request starts. Above 0, request i starts at
+   * `i * intervalMs` whether or not earlier responses have arrived, and
+   * `concurrency` and `delayBetweenMs` are ignored.
+   */
+  intervalMs?: number;
+}
+
+// --- Rate limit test (a mode of the Benchmark panel) ---
+
+export interface RateLimitTestConfig {
+  /** Requests the API allows per window */
+  limit: number;
+  windowSeconds: number;
+  /** Requests sent beyond the limit, at least 1 */
+  extraRequests: number;
+  /** Time between request starts; 0 sends each request when the previous one finishes */
+  intervalMs: number;
+  /** Status the API returns for a limited request, normally 429 */
+  limitedStatus: number;
+  /** Wait for the window to reset, then send one more request */
+  checkRecovery: boolean;
+}
+
+export type RateLimitCheckState = 'pass' | 'fail' | 'warn' | 'skipped';
+
+export interface RateLimitCheck {
+  id: 'accepted' | 'limited' | 'retryAfter' | 'remaining' | 'recovery';
+  label: string;
+  state: RateLimitCheckState;
+  detail: string;
+}
+
+export interface RateLimitTestVerdict {
+  passed: boolean;
+  summary: string;
+  checks: RateLimitCheck[];
 }
 
 export interface BenchmarkIteration {

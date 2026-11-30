@@ -65,6 +65,17 @@ describe('buildBenchmarkExport', () => {
     expect(parsed.iterations).toHaveLength(2);
   });
 
+  it('adds the rate limit test and its verdict to the JSON only when there is one', () => {
+    expect(JSON.parse(buildBenchmarkExport('json', input).content)).not.toHaveProperty('rateLimitTest');
+
+    const rateLimitTest = {
+      config: { limit: 3, windowSeconds: 60, extraRequests: 2, intervalMs: 0, limitedStatus: 429, checkRecovery: false },
+      verdict: { passed: true, summary: '3 requests accepted, first 429 at request 4 (+300ms)', checks: [] },
+    };
+    const parsed = JSON.parse(buildBenchmarkExport('json', { ...input, rateLimitTest }).content);
+    expect(parsed.rateLimitTest).toEqual(rateLimitTest);
+  });
+
   it('falls back to a generic file name when the request has no name', () => {
     expect(buildBenchmarkExport('json', { ...input, requestName: '' }).fileName).toBe('benchmark_benchmark.json');
   });

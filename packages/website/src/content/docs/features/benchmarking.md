@@ -72,30 +72,59 @@ Click **New Benchmark** to change the settings and run again.
 
 ## Test a rate limit
 
-To check that an endpoint enforces its rate limit, send more requests than the limit allows and read the status and the rate limit headers of each response. This example assumes an endpoint that allows 3 requests per minute and returns `X-RateLimit-Remaining` and `Retry-After` headers. Use the header names your API sends.
+The **Rate limit test** mode checks that an endpoint enforces its rate limit. It sends more requests than the limit allows, reads the status and the rate limit headers of each response, and reports a verdict.
 
 1. Open the request for the rate-limited endpoint, then open the benchmark tool.
-2. Set **Iterations** to `5`. Leave **Concurrency** at `1` and **Delay between (ms)** at `0`.
-3. In **Capture headers**, enter `X-RateLimit-Remaining, Retry-After`.
-4. In **Expected status**, enter `2xx, 429`.
-5. Click **Run Benchmark**.
+2. Click **Rate limit test** above the form.
+3. Enter the limit your API is meant to enforce in **Limit** and **Window (s)**. For 3 requests per minute, enter `3` and `60`.
+4. Click **Run test**.
 
-When the rate limit works, the results show the following:
+The form has these fields:
 
-- **Status codes** shows `200 × 3` and `429 × 2`, and **Failed** is 0.
-- The `X-RateLimit-Remaining` column reads `2`, `1`, `0`, `0`, `0` from the first row to the last.
-- The `Retry-After` column has a value only on the two 429 rows.
-- The **Elapsed** column shows that all five requests were sent within the one-minute window.
+| Field | Description | Default |
+|-------|-------------|---------|
+| **Limit** | Number of requests the API allows per window | 5 |
+| **Window (s)** | Length of the window in seconds | 60 |
+| **Extra requests** | Requests sent beyond the limit. The test sends **Limit** plus **Extra requests** in total. | 2 |
+| **Interval (ms)** | Time between the start of one request and the start of the next. With `0`, each request is sent when the previous one finishes. | 0 |
+| **Limited status** | Status the API returns for a limited request | 429 |
+| **Check recovery** | After the requests, wait for the limit to reset and send one more request | Off |
 
-If **Status codes** shows `200 × 5`, the endpoint didn't limit the requests. The run still reports 5 successes, because 200 is an expected status, so check the status codes and not only the **Failed** count.
+All the requests must fit inside one window. If **Interval (ms)** spreads them over a whole window or more, the form shows an error and disables **Run test**.
 
-A request that inherits its auth from a folder or the collection is sent with that auth in VS Code. In the desktop app, the benchmark uses the auth set on the request itself.
+### Read the verdict
+
+When the test ends, the **Rate limit verdict** section shows **PASS** or **FAIL**, a one-line summary such as `3 requests accepted, first 429 at request 4 (+310ms), Retry-After: 60`, and these checks:
+
+| Check | Passes when | Counts toward the verdict |
+|-------|-------------|---------------------------|
+| Exactly *N* requests accepted before the first 429 | The first **Limit** requests return a status below 400, and the next request returns the limited status | Yes |
+| Every later request returns 429 | No request is accepted after the first limited response | Yes |
+| Retry-After on limited responses | Every limited response has a `Retry-After` header. A missing header is a warning, because the header is optional. | No |
+| X-RateLimit-Remaining counts down to 0 | The header's value falls with each accepted request and is `0` on the last one. Skipped when the responses don't have the header. | No |
+| The limit resets after the wait | The request sent after the wait is accepted. Skipped when **Check recovery** is off. | Yes, when it runs |
+
+Each check shows what the test observed, for example `4 requests accepted before the first 429, expected 3`.
+
+Below the verdict, the **Status codes** row and the iteration table show the same details as a benchmark. The table has a column for each of these headers that at least one response sent: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`, `RateLimit`, and `RateLimit-Policy`.
+
+### Check that the limit resets
+
+Turn on **Check recovery** to confirm that the API accepts requests again after the window. When the last request has been limited, the panel counts down and then sends one more request.
+
+The wait is the `Retry-After` value of the last limited response plus one second. If the API doesn't send `Retry-After`, the wait is one full window plus one second. The recovery request appears in the iteration table after a row that states how long the test waited.
+
+Click **Cancel** during the countdown to stop waiting. The verdict then covers the requests that were sent, and the recovery check is skipped.
+
+### Auth in a rate limit test
+
+A request that inherits its auth from a folder or the collection is sent with that auth in VS Code. In the desktop app, the test uses the auth set on the request itself. This matters when the API limits each API key or user separately.
 
 ## Export results
 
 Click **Export JSON** or **Export CSV**, then choose where to save the file.
 
-- The JSON file contains the request name, method, URL, run settings, statistics, and every iteration.
+- The JSON file contains the request name, method, URL, run settings, statistics, and every iteration. After a rate limit test, it also contains the test settings and the verdict under `rateLimitTest`.
 - The CSV file has one row per iteration, with the iteration number, elapsed time, status, status text, duration, size, success flag, and error, followed by one column per captured header.
 
 ## Benchmark from the command line

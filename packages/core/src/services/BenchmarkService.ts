@@ -43,7 +43,31 @@ export class BenchmarkService {
       captureHeaders: config.captureHeaders,
     };
 
-    if (config.concurrency <= 1) {
+    const intervalMs = config.intervalMs ?? 0;
+    if (intervalMs > 0) {
+      // Fixed-interval mode: request i starts at t0 + i * intervalMs, whether or
+      // not earlier responses have arrived
+      const t0 = Date.now();
+      const pending: Promise<void>[] = [];
+      let completed = 0;
+      for (let i = 0; i < config.iterations; i++) {
+        const wait = t0 + i * intervalMs - Date.now();
+        if (wait > 0) await this.delay(wait, signal);
+        if (signal.aborted) break;
+        pending.push(
+          this.executeSingle(request, envData, i + 1, signal, colVars, opts).then((result) => {
+            completed++;
+            if (!result) return; // cancelled while in flight
+            iterations.push(result);
+            onIteration(result);
+            onProgress(completed, config.iterations);
+          }),
+        );
+      }
+      await Promise.all(pending);
+      // Responses can arrive out of order; report them in send order
+      iterations.sort((a, b) => a.iteration - b.iteration);
+    } else if (config.concurrency <= 1) {
       // Sequential mode
       for (let i = 0; i < config.iterations; i++) {
         if (signal.aborted) break;

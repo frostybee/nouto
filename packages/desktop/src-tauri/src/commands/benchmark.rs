@@ -10,7 +10,7 @@ use crate::services::http_client::{set_default_header, HttpClient, HttpRequestCo
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
@@ -55,6 +55,7 @@ pub async fn start_benchmark(
     let total_iterations = config.iterations;
     let concurrency = config.concurrency.max(1);
     let delay_ms = config.delay_between_ms;
+    let interval_ms = config.interval_ms.unwrap_or(0).max(0) as u64;
     // An invalid spec falls back to the default rule; the UI validates before running
     let opts = Arc::new(IterationOptions {
         matcher: parse_expected_status(config.expected_status.as_deref().unwrap_or(""))
@@ -89,7 +90,57 @@ pub async fn start_benchmark(
         let mut iterations: Vec<BenchmarkIteration> = Vec::new();
         let mut completed = 0usize;
 
-        if concurrency <= 1 {
+        if interval_ms > 0 {
+            // Fixed-interval mode: request i starts at t0 + i * interval_ms, whether
+            // or not earlier responses have arrived
+            let t0 = tokio::time::Instant::now();
+            let finished = Arc::new(AtomicUsize::new(0));
+            let mut handles = Vec::new();
+
+            for i in 0..total_iterations {
+                let deadline = t0 + send_offset(i, interval_ms);
+                if !sleep_until_or_cancelled(deadline, &cancelled).await {
+                    break;
+                }
+                let client = match HttpClient::new() {
+                    Ok(c) => c,
+                    Err(_) => continue,
+                };
+                let cfg = http_config.clone();
+                let opts = opts.clone();
+                let app = app.clone();
+                let finished = finished.clone();
+
+                handles.push(tokio::spawn(async move {
+                    let timestamp = chrono::Utc::now().timestamp_millis();
+                    let start = std::time::Instant::now();
+                    let result = client.execute(cfg, None::<fn(usize, Option<u64>)>).await;
+                    let duration = start.elapsed().as_millis() as i64;
+                    let iteration = build_iteration(i + 1, timestamp, duration, result, &opts);
+
+                    // Emit as each response arrives, which can be out of send order
+                    let _ = app.emit(
+                        "benchmarkIterationComplete",
+                        serde_json::json!({ "data": &iteration }),
+                    );
+                    let current = finished.fetch_add(1, Ordering::SeqCst) + 1;
+                    let _ = app.emit(
+                        "benchmarkProgress",
+                        serde_json::json!({
+                            "data": { "current": current, "total": total_iterations }
+                        }),
+                    );
+                    iteration
+                }));
+            }
+
+            // The result lists iterations in send order
+            for handle in handles {
+                if let Ok(iteration) = handle.await {
+                    iterations.push(iteration);
+                }
+            }
+        } else if concurrency <= 1 {
             // Sequential mode
             for i in 0..total_iterations {
                 if cancelled.load(Ordering::SeqCst) {
@@ -339,6 +390,27 @@ fn build_benchmark_config(data: &StartBenchmarkData) -> HttpRequestConfig {
         bearer_token,
         ssl: None,
         proxy: None,
+    }
+}
+
+/// When request `index` (0-based) starts in fixed-interval mode, measured from the first request
+fn send_offset(index: usize, interval_ms: u64) -> std::time::Duration {
+    std::time::Duration::from_millis(index as u64 * interval_ms)
+}
+
+/// Sleep until `deadline`, waking up to check the cancel flag.
+/// Returns false when the run was cancelled before the deadline.
+async fn sleep_until_or_cancelled(deadline: tokio::time::Instant, cancelled: &AtomicBool) -> bool {
+    const POLL: std::time::Duration = std::time::Duration::from_millis(100);
+    loop {
+        if cancelled.load(Ordering::SeqCst) {
+            return false;
+        }
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return true;
+        }
+        tokio::time::sleep((deadline - now).min(POLL)).await;
     }
 }
 
@@ -689,6 +761,25 @@ mod tests {
                 stat(429, 2, 6.5, true),
             ]
         );
+    }
+
+    #[test]
+    fn fixed_interval_schedule_is_measured_from_the_first_request() {
+        let offsets: Vec<u128> = (0..4).map(|i| send_offset(i, 200).as_millis()).collect();
+        assert_eq!(offsets, vec![0, 200, 400, 600]);
+    }
+
+    #[tokio::test]
+    async fn waits_for_the_deadline_unless_cancelled() {
+        let cancelled = AtomicBool::new(false);
+        let start = tokio::time::Instant::now();
+        let deadline = start + std::time::Duration::from_millis(150);
+        assert!(sleep_until_or_cancelled(deadline, &cancelled).await);
+        assert!(start.elapsed() >= std::time::Duration::from_millis(150));
+
+        cancelled.store(true, Ordering::SeqCst);
+        let far = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+        assert!(!sleep_until_or_cancelled(far, &cancelled).await);
     }
 
     #[test]

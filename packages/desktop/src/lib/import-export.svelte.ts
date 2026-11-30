@@ -35,6 +35,7 @@ import {
   type BodyState,
 } from '@nouto/core';
 import { buildBenchmarkExport } from '@nouto/core/services';
+import type { RateLimitExportPayload } from '@nouto/core/services';
 import { InsomniaImportService } from '@nouto/core/services/InsomniaImportService';
 import { HoppscotchImportService } from '@nouto/core/services/HoppscotchImportService';
 import { HarImportService } from '@nouto/core/services/HarImportService';
@@ -1170,8 +1171,11 @@ export async function handleImportPostmanEnvironment() {
   }
 }
 
-export async function handleExportBenchmarkResults(data: { format: 'json' | 'csv' }) {
-  const { format } = data;
+export async function handleExportBenchmarkResults(data: {
+  format: 'json' | 'csv';
+  rateLimitTest?: RateLimitExportPayload;
+}) {
+  const { format, rateLimitTest } = data;
   const iterations = benchmarkState.iterations;
   const statistics = benchmarkState.statistics;
   const reqStore = requestStore;
@@ -1183,9 +1187,13 @@ export async function handleExportBenchmarkResults(data: { format: 'json' | 'csv
     requestName,
     method,
     url,
-    config: $state.snapshot(benchmarkState.config),
+    // After a rate limit test, the burst's run settings name the captured headers
+    config: rateLimitTest?.benchmarkConfig ?? $state.snapshot(benchmarkState.config),
     statistics: $state.snapshot(statistics),
     iterations: $state.snapshot(iterations),
+    ...(rateLimitTest
+      ? { rateLimitTest: { config: rateLimitTest.config, verdict: rateLimitTest.verdict } }
+      : {}),
   });
 
   try {

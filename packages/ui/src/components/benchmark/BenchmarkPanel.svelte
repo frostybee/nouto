@@ -1,6 +1,20 @@
 <script lang="ts">
-  import { benchmarkState, setRunning, updateConfig, resetBenchmark } from '../../stores/benchmark.svelte';
+  import { RATE_LIMIT_HEADERS } from '@nouto/core';
+  import {
+    benchmarkState,
+    setRunning,
+    updateConfig,
+    resetBenchmark,
+    setMode,
+    updateRateLimitConfig,
+    startRateLimitTest,
+    startRecovery,
+    cancelRateLimitWait,
+    rateLimitExportData,
+  } from '../../stores/benchmark.svelte';
   import BenchmarkConfigForm from './BenchmarkConfigForm.svelte';
+  import RateLimitTestForm from './RateLimitTestForm.svelte';
+  import RateLimitVerdict from './RateLimitVerdict.svelte';
   import BenchmarkStatisticsTable from './BenchmarkStatisticsTable.svelte';
   import BenchmarkDistributionChart from './BenchmarkDistributionChart.svelte';
   import BenchmarkIterationTable from './BenchmarkIterationTable.svelte';
@@ -19,16 +33,65 @@
     });
   }
 
+  // A rate limit test is one or two benchmark runs: the burst, then one request after a wait
+  function handleStartRateLimit() {
+    const config = startRateLimitTest();
+    postMessage({ type: 'startBenchmark', data: { config } });
+  }
+
   function handleCancel() {
+    if (bench.rateLimitPhase === 'waiting') {
+      // Nothing is running on the backend during the wait
+      cancelRateLimitWait();
+      return;
+    }
     postMessage({ type: 'cancelBenchmark' });
   }
 
   function handleExport(format: string) {
+    const rateLimitTest = rateLimitExportData();
     postMessage({
       type: 'exportBenchmarkResults',
-      data: { format },
+      data: rateLimitTest ? { format, rateLimitTest: $state.snapshot(rateLimitTest) } : { format },
     });
   }
+
+  const isRateLimit = $derived(bench.mode === 'rateLimit');
+
+  // Count down the wait, then send the recovery request
+  let now = $state(Date.now());
+  $effect(() => {
+    if (bench.rateLimitPhase !== 'waiting') return;
+    now = Date.now();
+    const timer = setInterval(() => {
+      now = Date.now();
+      if (bench.waitUntil !== null && now >= bench.waitUntil) {
+        clearInterval(timer);
+        const config = startRecovery();
+        postMessage({ type: 'startBenchmark', data: { config } });
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  });
+
+  const waitSecondsLeft = $derived(
+    bench.waitUntil === null ? 0 : Math.max(0, Math.ceil((bench.waitUntil - now) / 1000)),
+  );
+  const waitPercent = $derived.by(() => {
+    if (bench.waitUntil === null || bench.waitStartedAt === null) return 0;
+    const total = bench.waitUntil - bench.waitStartedAt;
+    return total > 0 ? Math.min(100, Math.round(((now - bench.waitStartedAt) / total) * 100)) : 100;
+  });
+
+  const recoverySeparator = $derived(
+    isRateLimit && bench.waitedMs !== null && bench.iterations.length > bench.burstCount
+      ? {
+          beforeIteration: bench.burstCount + 1,
+          label: `Waited ${Math.round(bench.waitedMs / 1000)}s for the limit to reset`,
+        }
+      : undefined,
+  );
+  const tableHeaders = $derived(isRateLimit ? RATE_LIMIT_HEADERS : (bench.config.captureHeaders ?? []));
 
   function handleReset() {
     resetBenchmark();
@@ -59,40 +122,84 @@
     </div>
 
     {#if bench.status === 'idle'}
-      <BenchmarkConfigForm
-        config={bench.config}
-        onUpdate={(updates) => updateConfig(updates)}
-        onStart={handleStart}
-      />
+      <div class="mode-switch" role="tablist" aria-label="Mode">
+        <button
+          class="mode-btn"
+          class:active={!isRateLimit}
+          role="tab"
+          aria-selected={!isRateLimit}
+          onclick={() => setMode('benchmark')}
+        >Benchmark</button>
+        <button
+          class="mode-btn"
+          class:active={isRateLimit}
+          role="tab"
+          aria-selected={isRateLimit}
+          onclick={() => setMode('rateLimit')}
+        >Rate limit test</button>
+      </div>
+      {#if isRateLimit}
+        <RateLimitTestForm
+          config={bench.rateLimitConfig}
+          onUpdate={(updates) => updateRateLimitConfig(updates)}
+          onStart={handleStartRateLimit}
+        />
+      {:else}
+        <BenchmarkConfigForm
+          config={bench.config}
+          onUpdate={(updates) => updateConfig(updates)}
+          onStart={handleStart}
+        />
+      {/if}
     {:else if bench.status === 'running'}
       <div class="progress-section">
         <div class="progress-header">
-          <span>Running... {bench.progress.current} / {bench.progress.total} ({progressPercent}%)</span>
+          {#if bench.rateLimitPhase === 'waiting'}
+            <span>
+              Waiting {waitSecondsLeft}s for the limit to reset
+              ({bench.waitSource === 'retry-after' ? 'from Retry-After' : 'one full window'})
+            </span>
+          {:else if bench.rateLimitPhase === 'recovery'}
+            <span>Sending the recovery request...</span>
+          {:else}
+            <span>Running... {bench.progress.current} / {bench.progress.total} ({progressPercent}%)</span>
+          {/if}
           <button class="cancel-btn" onclick={handleCancel}>Cancel</button>
         </div>
         <div class="progress-bar">
-          <div class="progress-fill" style="width: {progressPercent}%"></div>
+          <div
+            class="progress-fill"
+            style="width: {bench.rateLimitPhase === 'waiting' ? waitPercent : progressPercent}%"
+          ></div>
         </div>
       </div>
       {#if bench.iterations.length > 0}
-        <BenchmarkIterationTable iterations={bench.iterations} captureHeaders={bench.config.captureHeaders ?? []} />
+        <BenchmarkIterationTable iterations={bench.iterations} captureHeaders={tableHeaders} hideEmptyHeaders={isRateLimit} />
       {/if}
     {:else if bench.status === 'completed' || bench.status === 'cancelled'}
       <div class="results-actions">
-        <button class="action-btn" onclick={handleReset}>New Benchmark</button>
+        <button class="action-btn" onclick={handleReset}>{isRateLimit ? 'New Test' : 'New Benchmark'}</button>
         <button class="action-btn" onclick={() => handleExport('json')}>Export JSON</button>
         <button class="action-btn" onclick={() => handleExport('csv')}>Export CSV</button>
         {#if bench.status === 'cancelled'}
           <span class="cancelled-badge">Cancelled</span>
         {/if}
       </div>
+      {#if isRateLimit && bench.verdict}
+        <RateLimitVerdict verdict={bench.verdict} />
+      {/if}
       {#if bench.statistics}
         <BenchmarkStatisticsTable statistics={bench.statistics} />
       {/if}
-      {#if bench.distribution.length > 0}
+      {#if bench.distribution.length > 0 && !isRateLimit}
         <BenchmarkDistributionChart distribution={bench.distribution} />
       {/if}
-      <BenchmarkIterationTable iterations={bench.iterations} captureHeaders={bench.config.captureHeaders ?? []} />
+      <BenchmarkIterationTable
+        iterations={bench.iterations}
+        captureHeaders={tableHeaders}
+        hideEmptyHeaders={isRateLimit}
+        separator={recoverySeparator}
+      />
     {/if}
   </div>
 </div>
@@ -168,6 +275,33 @@
   .url {
     color: var(--hf-descriptionForeground);
     word-break: break-all;
+  }
+
+  .mode-switch {
+    display: inline-flex;
+    margin-bottom: 1.231rem;
+    border: 1px solid var(--hf-panel-border);
+    border-radius: 0.308rem;
+    overflow: hidden;
+  }
+
+  .mode-btn {
+    background: transparent;
+    color: var(--hf-foreground);
+    border: none;
+    padding: 0.462rem 1.077rem;
+    cursor: pointer;
+    font-size: 0.923rem;
+  }
+
+  .mode-btn:hover:not(.active) {
+    background: var(--hf-list-hoverBackground);
+  }
+
+  .mode-btn.active {
+    background: var(--hf-button-background);
+    color: var(--hf-button-foreground);
+    font-weight: 600;
   }
 
   .progress-section {

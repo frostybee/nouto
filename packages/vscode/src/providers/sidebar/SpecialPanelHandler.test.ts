@@ -921,6 +921,48 @@ describe('SpecialPanelHandler', () => {
       expect(vscode.window.showSaveDialog).not.toHaveBeenCalled();
     });
 
+    it('exports the combined results of a rate limit test, not the last run alone', async () => {
+      const request = makeRequest('req-1', 'Req');
+      const collection = makeCollection('col-1', 'Col', [request]);
+      const benchmarkService = createMockBenchmarkService();
+      const iteration = (n: number, status: number, timestamp: number) => ({
+        iteration: n, status, statusText: '', duration: 5, size: 0, success: true, timestamp,
+      });
+      // The last backend run of a test with recovery is the single recovery request
+      benchmarkService.run.mockResolvedValue({
+        requestName: 'Req',
+        url: 'https://api.example.com',
+        method: 'GET',
+        config: { iterations: 1, concurrency: 1, delayBetweenMs: 0 },
+        startedAt: 'now',
+        completedAt: 'now',
+        statistics: null,
+        iterations: [iteration(1, 200, 9000)],
+        distribution: [],
+      });
+      (vscode.window.showSaveDialog as jest.Mock).mockResolvedValue(vscode.Uri.file('/tmp/out.json'));
+
+      const { handler } = createHandler({ ctx: { collections: [collection] }, benchmarkService });
+      await handler.openBenchmarkPanel('req-1', 'col-1');
+      await mockPanel.sendMessage({ type: 'startBenchmark', data: { config: { iterations: 1 } } });
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      const rateLimitTest = {
+        config: { limit: 1, windowSeconds: 5, extraRequests: 1, intervalMs: 0, limitedStatus: 429, checkRecovery: true },
+        verdict: { passed: true, summary: '1 request accepted, first 429 at request 2 (+100ms)', checks: [] },
+        benchmarkConfig: { iterations: 2, concurrency: 1, delayBetweenMs: 0, captureHeaders: ['Retry-After'] },
+        statistics: null,
+        iterations: [iteration(1, 200, 1000), iteration(2, 429, 1100), iteration(3, 200, 9000)],
+      };
+      await mockPanel.sendMessage({ type: 'exportBenchmarkResults', data: { format: 'json', rateLimitTest } });
+
+      const [, bytes] = (vscode.workspace.fs.writeFile as jest.Mock).mock.calls.at(-1)!;
+      const exported = JSON.parse(Buffer.from(bytes).toString('utf-8'));
+      expect(exported.iterations.map((i: any) => i.status)).toEqual([200, 429, 200]);
+      expect(exported.config).toEqual(rateLimitTest.benchmarkConfig);
+      expect(exported.rateLimitTest).toEqual({ config: rateLimitTest.config, verdict: rateLimitTest.verdict });
+    });
+
     it('writes the last run as CSV to the chosen file', async () => {
       const request = makeRequest('req-1', 'Req');
       const collection = makeCollection('col-1', 'Col', [request]);

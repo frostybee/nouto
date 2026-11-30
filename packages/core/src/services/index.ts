@@ -41,7 +41,24 @@ export {
   computeStatusBreakdown,
 } from './benchmarkStatus';
 export type { StatusMatcher } from './benchmarkStatus';
-export type { BenchmarkExportFormat, BenchmarkExportInput, BenchmarkExportFile } from './BenchmarkExport';
+export {
+  RATE_LIMIT_HEADERS,
+  DEFAULT_RATE_LIMIT_TEST,
+  validateRateLimitTest,
+  buildBurstConfig,
+  buildRecoveryConfig,
+  recoveryWaitMs,
+  parseRetryAfterMs,
+  evaluateRateLimitTest,
+  hasLimitedResponse,
+} from './rateLimitTest';
+export type { RateLimitEvaluationOptions } from './rateLimitTest';
+export type {
+  BenchmarkExportFormat,
+  BenchmarkExportInput,
+  BenchmarkExportFile,
+  RateLimitExportPayload,
+} from './BenchmarkExport';
 export { RunnerExportService } from './RunnerExportService';
 export type { RunnerExportInput, RunnerExportFormat } from './RunnerExportService';
 

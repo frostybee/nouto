@@ -82,11 +82,11 @@ All commands use the same exit codes:
 
 | Code | Meaning |
 |------|---------|
-| `0` | The command succeeded. For `run`, every request passed. For `benchmark`, every iteration succeeded. |
-| `1` | For `run`, at least one request failed. For `benchmark`, at least one iteration failed. The CLI also exits with `1` for invalid usage, such as a missing argument. |
+| `0` | The command succeeded. For `run`, every request passed. For `benchmark`, every iteration succeeded or the rate limit test passed. |
+| `1` | For `run`, at least one request failed. For `benchmark`, at least one iteration failed or the rate limit test failed. The CLI also exits with `1` for invalid usage, such as a missing argument. |
 | `2` | A file the command needs is missing: the collection file, the `import` input file, the `.env` file, the CA certificate, or the client certificate config. `run` also exits with `2` when the data file has no rows. |
 | `3` | The environment file is missing, isn't valid JSON, has no `environments` array, or has no environment matching `--env-name`. |
 | `4` | The collection file isn't valid JSON or isn't a Nouto collection, or `run` found no requests to execute, for example because `--tags` matched nothing. |
 | `5` | `benchmark` or `codegen` found no request matching `--request`. |
 | `6` | `import` couldn't detect the input format. Pass `--from` to set it. |
-| `7` | Any other error, such as a `--folder` that matches no folder, a missing data file or one that isn't `.csv` or `.json`, a malformed `--env-var` pair, an invalid `--expect-status` value, a missing `codegen` option, or an unsupported `--from` or `--to` value. |
+| `7` | Any other error, such as a `--folder` that matches no folder, a missing data file or one that isn't `.csv` or `.json`, a malformed `--env-var` pair, an invalid `--expect-status` value, invalid `benchmark --rate-limit` options, a missing `codegen` option, or an unsupported `--from` or `--to` value. |

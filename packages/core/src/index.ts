@@ -48,3 +48,18 @@ export {
   computeStatusBreakdown,
 } from './services/benchmarkStatus';
 export type { StatusMatcher } from './services/benchmarkStatus';
+
+// Rate limit test helpers. Browser-safe (pure): the Benchmark panel builds the
+// runs and computes the verdict itself, so the desktop backend needs no port.
+export {
+  RATE_LIMIT_HEADERS,
+  DEFAULT_RATE_LIMIT_TEST,
+  validateRateLimitTest,
+  buildBurstConfig,
+  buildRecoveryConfig,
+  recoveryWaitMs,
+  parseRetryAfterMs,
+  evaluateRateLimitTest,
+  hasLimitedResponse,
+} from './services/rateLimitTest';
+export type { RateLimitEvaluationOptions } from './services/rateLimitTest';

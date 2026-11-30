@@ -805,6 +805,11 @@ pub struct BenchmarkConfig {
     /// Statuses that count as success, e.g. "2xx, 429". Empty: any status below 400
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_status: Option<String>,
+    /// Fixed time in ms between request starts. Above 0, request i starts at
+    /// `i * interval_ms` whether or not earlier responses have arrived, and
+    /// `concurrency` and `delay_between_ms` are ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interval_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

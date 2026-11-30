@@ -1,0 +1,292 @@
+import {
+  RATE_LIMIT_HEADERS,
+  DEFAULT_RATE_LIMIT_TEST,
+  validateRateLimitTest,
+  buildBurstConfig,
+  buildRecoveryConfig,
+  recoveryWaitMs,
+  parseRetryAfterMs,
+  evaluateRateLimitTest,
+  hasLimitedResponse,
+} from './rateLimitTest';
+import type { BenchmarkIteration, RateLimitTestConfig, RateLimitTestVerdict } from '../types';
+
+const test3: RateLimitTestConfig = { ...DEFAULT_RATE_LIMIT_TEST, limit: 3, extraRequests: 2 };
+
+/** Build a burst from statuses. Each request starts 100ms after the previous one and takes 10ms. */
+function burst(statuses: number[], headers: (i: number, status: number) => Record<string, string> = () => ({})): BenchmarkIteration[] {
+  return statuses.map((status, i) => ({
+    iteration: i + 1,
+    status,
+    statusText: '',
+    duration: 10,
+    size: 0,
+    success: true,
+    timestamp: 1000 + i * 100,
+    headers: headers(i, status),
+  }));
+}
+
+/** A limiter that allows `limit` requests and sends the usual headers. */
+const limiterHeaders = (limit: number) => (i: number, status: number) => ({
+  'X-RateLimit-Remaining': String(Math.max(0, limit - 1 - i)),
+  ...(status === 429 ? { 'Retry-After': '60' } : {}),
+});
+
+const check = (verdict: RateLimitTestVerdict, id: string) => verdict.checks.find((c) => c.id === id)!;
+const states = (verdict: RateLimitTestVerdict) => verdict.checks.map((c) => `${c.id}:${c.state}`);
+
+describe('validateRateLimitTest', () => {
+  it('accepts the defaults', () => {
+    expect(validateRateLimitTest(DEFAULT_RATE_LIMIT_TEST)).toBeNull();
+  });
+
+  it.each([
+    [{ limit: 0 }, 'Limit must be'],
+    [{ limit: 2.5 }, 'Limit must be'],
+    [{ windowSeconds: 0 }, 'Window must be'],
+    [{ extraRequests: 0 }, 'Extra requests must be'],
+    [{ intervalMs: -1 }, 'Interval must be'],
+    [{ limitedStatus: 99 }, 'Limited status must be'],
+    [{ limit: 9999, extraRequests: 2 }, 'must be 10000 or less'],
+  ])('rejects %j', (overrides, message) => {
+    expect(validateRateLimitTest({ ...DEFAULT_RATE_LIMIT_TEST, ...overrides })).toContain(message);
+  });
+
+  it('rejects an interval that spreads the requests over a whole window', () => {
+    // 5 requests, 15s apart: the last starts 60s after the first
+    const error = validateRateLimitTest({ ...test3, windowSeconds: 60, intervalMs: 15000 });
+    expect(error).toBe('Sending the requests takes 60s, which is not shorter than the 60s window. Lower the interval.');
+  });
+
+  it('accepts an interval that keeps the requests inside the window', () => {
+    expect(validateRateLimitTest({ ...test3, windowSeconds: 60, intervalMs: 14000 })).toBeNull();
+  });
+});
+
+describe('buildBurstConfig and buildRecoveryConfig', () => {
+  it('sends limit plus extra requests and counts the limited status as success', () => {
+    expect(buildBurstConfig({ ...test3, intervalMs: 200 })).toEqual({
+      iterations: 5,
+      concurrency: 1,
+      delayBetweenMs: 0,
+      intervalMs: 200,
+      expectedStatus: '2xx, 429',
+      captureHeaders: RATE_LIMIT_HEADERS,
+    });
+  });
+
+  it('uses the configured limited status', () => {
+    expect(buildBurstConfig({ ...test3, limitedStatus: 503 }).expectedStatus).toBe('2xx, 503');
+  });
+
+  it('sends one request for recovery, where a limited response is a failure', () => {
+    const config = buildRecoveryConfig(test3);
+    expect(config.iterations).toBe(1);
+    expect(config.expectedStatus).toBeUndefined();
+    expect(config.captureHeaders).toEqual(RATE_LIMIT_HEADERS);
+  });
+});
+
+describe('parseRetryAfterMs', () => {
+  it('reads a number of seconds', () => {
+    expect(parseRetryAfterMs('60', 0)).toBe(60000);
+    expect(parseRetryAfterMs(' 1.5 ', 0)).toBe(1500);
+  });
+
+  it('reads an HTTP date relative to when the response arrived', () => {
+    const receivedAt = Date.parse('Wed, 21 Oct 2026 07:28:00 GMT');
+    expect(parseRetryAfterMs('Wed, 21 Oct 2026 07:28:30 GMT', receivedAt)).toBe(30000);
+  });
+
+  it('returns 0 for a date in the past', () => {
+    const receivedAt = Date.parse('Wed, 21 Oct 2026 07:28:00 GMT');
+    expect(parseRetryAfterMs('Wed, 21 Oct 2026 07:27:00 GMT', receivedAt)).toBe(0);
+  });
+
+  it('returns null for a missing or unreadable value', () => {
+    expect(parseRetryAfterMs(undefined, 0)).toBeNull();
+    expect(parseRetryAfterMs('soon', 0)).toBeNull();
+  });
+});
+
+describe('recoveryWaitMs', () => {
+  it('waits for the Retry-After of the last limited response, plus a one second margin', () => {
+    const iterations = burst([200, 200, 200, 429, 429], limiterHeaders(3));
+    // The last response arrived at 1000 + 400 + 10 = 1410
+    expect(recoveryWaitMs(test3, iterations, 1410)).toEqual({ waitMs: 61000, source: 'retry-after' });
+    expect(recoveryWaitMs(test3, iterations, 2410)).toEqual({ waitMs: 60000, source: 'retry-after' });
+  });
+
+  it('matches the Retry-After header in any letter case', () => {
+    const iterations = burst([200, 429], (_i, status): Record<string, string> => (status === 429 ? { 'retry-after': '5' } : {}));
+    expect(recoveryWaitMs(test3, iterations, 1110)).toEqual({ waitMs: 6000, source: 'retry-after' });
+  });
+
+  it('waits a full window after the last response when there is no Retry-After', () => {
+    const iterations = burst([200, 200, 200, 429, 429]);
+    expect(recoveryWaitMs({ ...test3, windowSeconds: 10 }, iterations, 1410)).toEqual({ waitMs: 11000, source: 'window' });
+  });
+
+  it('never returns a negative wait', () => {
+    const iterations = burst([200, 429], limiterHeaders(1));
+    expect(recoveryWaitMs(test3, iterations, 10_000_000).waitMs).toBe(0);
+  });
+});
+
+describe('evaluateRateLimitTest', () => {
+  it('passes a correct limiter', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429], limiterHeaders(3)));
+    expect(verdict.passed).toBe(true);
+    expect(verdict.summary).toBe('3 requests accepted, first 429 at request 4 (+300ms), Retry-After: 60');
+    expect(states(verdict)).toEqual([
+      'accepted:pass',
+      'limited:pass',
+      'retryAfter:pass',
+      'remaining:pass',
+      'recovery:skipped',
+    ]);
+    expect(check(verdict, 'remaining').detail).toBe('Values on accepted requests: 2, 1, 0');
+  });
+
+  it('fails an API with no limiter', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 200, 200]));
+    expect(verdict.passed).toBe(false);
+    expect(verdict.summary).toBe('5 requests accepted, none limited');
+    expect(check(verdict, 'accepted')).toMatchObject({
+      state: 'fail',
+      detail: 'All 5 requests were accepted. No request returned 429',
+    });
+    expect(check(verdict, 'limited').state).toBe('skipped');
+    expect(check(verdict, 'retryAfter').state).toBe('skipped');
+  });
+
+  it('fails a limiter that allows one request too many', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 200, 429]));
+    expect(verdict.passed).toBe(false);
+    expect(check(verdict, 'accepted').detail).toBe('4 requests accepted before the first 429, expected 3');
+  });
+
+  it('fails a limiter that allows one request too few', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 429, 429, 429]));
+    expect(verdict.passed).toBe(false);
+    expect(check(verdict, 'accepted').detail).toBe('2 requests accepted before the first 429, expected 3');
+  });
+
+  it('fails when the first request is already limited', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([429, 429, 429, 429, 429]));
+    expect(verdict.passed).toBe(false);
+    expect(verdict.summary).toBe('0 requests accepted, first 429 at request 1 (+0ms)');
+  });
+
+  it('fails when a request is accepted after the limit was reached', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 200]));
+    expect(verdict.passed).toBe(false);
+    expect(check(verdict, 'accepted').state).toBe('pass');
+    expect(check(verdict, 'limited')).toMatchObject({
+      state: 'fail',
+      detail: 'Request 5 returned 200 after the limit was reached',
+    });
+  });
+
+  it('fails when a request errors before the limit', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 500, 200, 429, 429]));
+    expect(verdict.passed).toBe(false);
+    expect(check(verdict, 'accepted').detail).toBe('Request 2 returned 500, which is neither accepted nor limited');
+  });
+
+  it('reports a request that got no response', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 0, 200, 429, 429]));
+    expect(check(verdict, 'accepted').detail).toBe('Request 2 got no response, which is neither accepted nor limited');
+  });
+
+  it('warns, without failing, when Retry-After is missing', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429]));
+    expect(verdict.passed).toBe(true);
+    expect(check(verdict, 'retryAfter').state).toBe('warn');
+    expect(check(verdict, 'retryAfter').detail).toContain('Missing on 2 of 2 limited responses');
+    expect(verdict.summary).toBe('3 requests accepted, first 429 at request 4 (+300ms)');
+  });
+
+  it('skips the remaining check when the header is absent', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429]));
+    expect(check(verdict, 'remaining').state).toBe('skipped');
+  });
+
+  it('fails the remaining check when the value does not fall, without failing the test', () => {
+    const verdict = evaluateRateLimitTest(
+      test3,
+      burst([200, 200, 200, 429, 429], (i) => ({ 'X-RateLimit-Remaining': ['2', '2', '0', '0', '0'][i] })),
+    );
+    expect(check(verdict, 'remaining')).toMatchObject({
+      state: 'fail',
+      detail: 'Values on accepted requests: 2, 2, 0. The value does not fall with each request',
+    });
+    expect(verdict.passed).toBe(true);
+  });
+
+  it('fails the remaining check when the last accepted request does not report 0', () => {
+    const verdict = evaluateRateLimitTest(
+      test3,
+      burst([200, 200, 200, 429, 429], (i) => ({ 'X-RateLimit-Remaining': String(3 - i) })),
+    );
+    expect(check(verdict, 'remaining').detail).toBe(
+      'Values on accepted requests: 3, 2, 1. The last accepted request does not report 0',
+    );
+  });
+
+  it('uses the configured limited status', () => {
+    const verdict = evaluateRateLimitTest({ ...test3, limitedStatus: 503 }, burst([200, 200, 200, 503, 503]));
+    expect(verdict.passed).toBe(true);
+    expect(verdict.summary).toContain('first 503 at request 4');
+  });
+
+  it('judges responses in send order, whatever order they arrived in', () => {
+    const iterations = burst([200, 200, 200, 429, 429]).reverse();
+    expect(evaluateRateLimitTest(test3, iterations).passed).toBe(true);
+  });
+
+  describe('recovery', () => {
+    const recoveryTest = { ...test3, checkRecovery: true };
+    const limiterBurst = () => burst([200, 200, 200, 429, 429], limiterHeaders(3));
+    const recovery = (status: number): BenchmarkIteration => ({
+      iteration: 6, status, statusText: '', duration: 10, size: 0, success: status < 400, timestamp: 70000,
+    });
+
+    it('passes when the request after the wait is accepted', () => {
+      const verdict = evaluateRateLimitTest(recoveryTest, limiterBurst(), { recoveryIteration: recovery(200) });
+      expect(verdict.passed).toBe(true);
+      expect(check(verdict, 'recovery')).toMatchObject({
+        state: 'pass',
+        detail: 'The request sent after the wait returned 200',
+      });
+    });
+
+    it('fails when the request after the wait is still limited', () => {
+      const verdict = evaluateRateLimitTest(recoveryTest, limiterBurst(), { recoveryIteration: recovery(429) });
+      expect(verdict.passed).toBe(false);
+      expect(check(verdict, 'recovery').state).toBe('fail');
+    });
+
+    it('is skipped when the wait was cancelled', () => {
+      const verdict = evaluateRateLimitTest(recoveryTest, limiterBurst(), { recoveryCancelled: true });
+      expect(check(verdict, 'recovery')).toMatchObject({
+        state: 'skipped',
+        detail: 'Cancelled before the recovery request finished',
+      });
+    });
+
+    it('is skipped when no request was limited', () => {
+      const verdict = evaluateRateLimitTest(recoveryTest, burst([200, 200, 200, 200, 200]));
+      expect(check(verdict, 'recovery').detail).toBe('Not run, because no request was limited');
+      expect(verdict.passed).toBe(false);
+    });
+  });
+});
+
+describe('hasLimitedResponse', () => {
+  it('tells whether the burst hit the limit', () => {
+    expect(hasLimitedResponse(test3, burst([200, 429]))).toBe(true);
+    expect(hasLimitedResponse(test3, burst([200, 200]))).toBe(false);
+  });
+});

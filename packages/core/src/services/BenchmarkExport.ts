@@ -1,4 +1,10 @@
-import type { BenchmarkConfig, BenchmarkIteration, BenchmarkStatistics } from '../types';
+import type {
+  BenchmarkConfig,
+  BenchmarkIteration,
+  BenchmarkStatistics,
+  RateLimitTestConfig,
+  RateLimitTestVerdict,
+} from '../types';
 import { elapsedMs } from './benchmarkStatus';
 
 export type BenchmarkExportFormat = 'json' | 'csv';
@@ -9,6 +15,19 @@ export interface BenchmarkExportInput {
   url: string;
   config: BenchmarkConfig;
   statistics: BenchmarkStatistics | null | undefined;
+  iterations: BenchmarkIteration[];
+  /** Set when the run was a rate limit test; written to the JSON export */
+  rateLimitTest?: { config: RateLimitTestConfig; verdict: RateLimitTestVerdict | null };
+}
+
+/** What the Benchmark panel sends with an export request after a rate limit test. */
+export interface RateLimitExportPayload {
+  config: RateLimitTestConfig;
+  verdict: RateLimitTestVerdict | null;
+  /** The benchmark run the burst used, which names the captured headers */
+  benchmarkConfig: BenchmarkConfig;
+  statistics: BenchmarkStatistics | null;
+  /** The burst, then the recovery request when there was one */
   iterations: BenchmarkIteration[];
 }
 
@@ -45,6 +64,7 @@ export function buildBenchmarkExport(format: BenchmarkExportFormat, input: Bench
       url: input.url,
       config: input.config,
       statistics: input.statistics ?? null,
+      ...(input.rateLimitTest ? { rateLimitTest: input.rateLimitTest } : {}),
       iterations: input.iterations,
     },
     null,

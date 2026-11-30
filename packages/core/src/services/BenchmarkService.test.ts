@@ -623,6 +623,70 @@ describe('BenchmarkService', () => {
     });
   });
 
+  describe('run - fixed interval', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('starts each request on schedule without waiting for earlier responses', async () => {
+      jest.useFakeTimers();
+      const t0 = Date.now();
+      const starts: number[] = [];
+      // Every response takes 500ms, longer than the 200ms interval
+      mockExecuteRequest.mockImplementation(async () => {
+        starts.push(Date.now() - t0);
+        await new Promise(resolve => setTimeout(resolve, 500));
+        return makeMockResponse();
+      });
+
+      const config = makeConfig({ iterations: 4, intervalMs: 200 });
+      const run = service.run(makeRequest(), config, makeEnvData(), jest.fn(), jest.fn());
+      await jest.advanceTimersByTimeAsync(2000);
+      const result = await run;
+
+      expect(starts).toEqual([0, 200, 400, 600]);
+      expect(result.iterations.map(i => i.iteration)).toEqual([1, 2, 3, 4]);
+      expect(result.iterations.map(i => i.timestamp - t0)).toEqual([0, 200, 400, 600]);
+    });
+
+    it('reports iterations in send order when responses arrive out of order', async () => {
+      jest.useFakeTimers();
+      // The first response is the slowest
+      const durations = [900, 100, 100];
+      let call = 0;
+      mockExecuteRequest.mockImplementation(async () => {
+        const duration = durations[call++];
+        await new Promise(resolve => setTimeout(resolve, duration));
+        return makeMockResponse();
+      });
+      const onIteration = jest.fn();
+      const onProgress = jest.fn();
+
+      const run = service.run(makeRequest(), makeConfig({ iterations: 3, intervalMs: 100 }), makeEnvData(), onProgress, onIteration);
+      await jest.advanceTimersByTimeAsync(2000);
+      const result = await run;
+
+      expect(onIteration.mock.calls.map(c => c[0].iteration)).toEqual([2, 3, 1]);
+      expect(onProgress).toHaveBeenLastCalledWith(3, 3);
+      expect(result.iterations.map(i => i.iteration)).toEqual([1, 2, 3]);
+    });
+
+    it('stops scheduling when cancelled during a wait', async () => {
+      jest.useFakeTimers();
+      mockExecuteRequest.mockResolvedValue(makeMockResponse());
+
+      const run = service.run(makeRequest(), makeConfig({ iterations: 5, intervalMs: 1000 }), makeEnvData(), jest.fn(), jest.fn());
+      await jest.advanceTimersByTimeAsync(1500);
+      service.cancel();
+      await jest.advanceTimersByTimeAsync(5000);
+      const result = await run;
+
+      expect(result.cancelled).toBe(true);
+      expect(mockExecuteRequest).toHaveBeenCalledTimes(2);
+      expect(result.iterations).toHaveLength(2);
+    });
+  });
+
   describe('run - captured headers', () => {
     it('records the named headers in any letter case, keyed by the name given', async () => {
       mockExecuteRequest.mockResolvedValue(
