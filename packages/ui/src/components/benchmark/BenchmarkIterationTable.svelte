@@ -2,6 +2,7 @@
   import { elapsedMs } from '@nouto/core';
   import type { BenchmarkIteration } from '../../types';
   import BenchmarkResponseDetails from './BenchmarkResponseDetails.svelte';
+  import InfoPopover from '../shared/InfoPopover.svelte';
 
   let {
     iterations,
@@ -40,6 +41,16 @@
   // Rows can be expanded when the run kept response details (a rate limit test)
   const expandable = $derived(iterations.some((iter) => iter.details !== undefined));
 
+  // Explains the Expected and Result columns, which only a rate limit test has
+  const expectationsInfo = $derived(
+    'Each row is one request. Expected shows what a correct rate limit does with that request: ' +
+      'it accepts the first requests, up to the limit, rejects the rest with the limited status, ' +
+      'and accepts the request sent after the wait. Result shows "As expected" when the response ' +
+      'matched and "Unexpected" when it did not. A request can return 200 and still be Unexpected, ' +
+      'because it should have been rejected.' +
+      (expandable ? ' Click a row to see the headers and body of its response.' : ''),
+  );
+
   function toggle(iteration: number) {
     const next = new Set(expandedRows);
     if (!next.delete(iteration)) next.add(iteration);
@@ -74,7 +85,12 @@
 </script>
 
 <div class="iteration-section">
-  <h3>Iterations ({iterations.length})</h3>
+  <h3>
+    Iterations ({iterations.length})
+    {#if expected}
+      <InfoPopover label="the Expected and Result columns" text={expectationsInfo} />
+    {/if}
+  </h3>
   <div class="table-container" class:expandable>
     <table>
       <thead>
@@ -164,6 +180,9 @@
   }
 
   h3 {
+    display: flex;
+    align-items: center;
+    gap: 0.615rem;
     font-size: 1.154rem;
     font-weight: 600;
     margin: 0 0 0.923rem;

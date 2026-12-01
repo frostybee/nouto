@@ -319,3 +319,38 @@ describe('BenchmarkIterationTable: result wording', () => {
     expect(badges.map((b) => b.classList.contains('fail'))).toEqual([false, true]);
   });
 });
+
+describe('BenchmarkIterationTable: explanation of the Expected and Result columns', () => {
+  const row = (n: number, details = false): BenchmarkIteration => ({
+    iteration: n, status: 200, statusText: 'OK', duration: 5, size: 0, success: true, timestamp: 1000 + n,
+    ...(details ? { details: { headers: {}, bodyKind: 'empty' as const } } : {}),
+  });
+  const infoButton = (root: HTMLElement) =>
+    root.querySelector<HTMLButtonElement>('h3 button[aria-label="About the Expected and Result columns"]');
+
+  it('has no info button in a plain benchmark, which has no such columns', () => {
+    const root = render(BenchmarkIterationTable, { iterations: [row(1)] });
+    expect(infoButton(root)).toBeNull();
+    expect(texts(root, 'h3')).toEqual(['Iterations (1)']);
+  });
+
+  it('explains the columns next to the heading when rows are judged against an expectation', () => {
+    const root = render(BenchmarkIterationTable, { iterations: [row(1)], expected: ['Accepted'] });
+    infoButton(root)!.click();
+    flushSync();
+
+    const note = root.querySelector('h3 [role="note"]')?.textContent ?? '';
+    expect(note).toContain('Expected shows what a correct rate limit does with that request');
+    expect(note).toContain('A request can return 200 and still be Unexpected');
+    expect(note).not.toContain('Click a row');
+  });
+
+  it('mentions expanding a row only when rows can be expanded', () => {
+    const root = render(BenchmarkIterationTable, { iterations: [row(1, true)], expected: ['Accepted'] });
+    infoButton(root)!.click();
+    flushSync();
+    expect(root.querySelector('h3 [role="note"]')?.textContent).toContain(
+      'Click a row to see the headers and body of its response.',
+    );
+  });
+});
