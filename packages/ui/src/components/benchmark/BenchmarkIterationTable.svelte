@@ -30,6 +30,13 @@
     expandedRows?: Set<number>;
   } = $props();
 
+  // With expectations, a row is judged against what the test expected of it. "FAIL" on
+  // a request that returned 200 would read as a failed request, so the wording differs.
+  function resultLabel(success: boolean): string {
+    if (expected) return success ? 'As expected' : 'Unexpected';
+    return success ? 'OK' : 'FAIL';
+  }
+
   // Rows can be expanded when the run kept response details (a rate limit test)
   const expandable = $derived(iterations.some((iter) => iter.details !== undefined));
 
@@ -133,7 +140,7 @@
             {/if}
             <td>
               <span class="badge" class:pass={iter.success} class:fail={!iter.success}>
-                {iter.success ? 'OK' : 'FAIL'}
+                {resultLabel(iter.success)}
               </span>
             </td>
             <td class="error">{iter.error || ''}</td>
@@ -294,11 +301,14 @@
     background: var(--hf-editor-background);
   }
 
-  tr.failed {
+  /* Same specificity as the stripe rule and placed after it, so a failed row is
+     tinted whether or not it is a striped one */
+  tr.data-row.failed {
     background: rgba(249, 62, 62, 0.08);
   }
 
   .badge {
+    white-space: nowrap;
     font-size: 0.846rem;
     font-weight: 700;
     padding: 0.154rem 0.615rem;

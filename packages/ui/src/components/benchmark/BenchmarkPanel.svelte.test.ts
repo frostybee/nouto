@@ -275,14 +275,16 @@ describe('BenchmarkPanel: rate limit results', () => {
 
     expect(cells('.iteration-section thead th')).toContain('Expected');
     expect(cells('.iteration-section td.expected')).toEqual(['Accepted', 'Accepted', 'Accepted', '429', '429']);
-    expect(cells('.iteration-section .badge')).toEqual(['OK', 'OK', 'OK', 'FAIL', 'FAIL']);
+    expect(cells('.iteration-section .badge')).toEqual([
+      'As expected', 'As expected', 'As expected', 'Unexpected', 'Unexpected',
+    ]);
     expect(target.querySelectorAll('.iteration-section tr.failed')).toHaveLength(2);
   });
 
   it('marks every request as fine for a correct limiter', () => {
     runTest([200, 200, 200, 429, 429]);
     expect(cells('.iteration-section td.expected')).toEqual(['Accepted', 'Accepted', 'Accepted', '429', '429']);
-    expect(cells('.iteration-section .badge')).toEqual(['OK', 'OK', 'OK', 'OK', 'OK']);
+    expect(cells('.iteration-section .badge')).toEqual(Array(5).fill('As expected'));
   });
 
   it('shows Accepted and Limited counts in place of Success and Failed', () => {
@@ -315,6 +317,7 @@ describe('BenchmarkPanel: rate limit results', () => {
     flushSync();
     expect(cells('.stat-card .stat-label')).toEqual(['Total', 'Success', 'Failed', 'Req/s']);
     expect(cells('.iteration-section thead th')).not.toContain('Expected');
+    expect(cells('.iteration-section .badge')).toEqual(['OK', 'OK']);
   });
 });
 

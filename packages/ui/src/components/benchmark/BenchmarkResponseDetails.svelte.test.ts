@@ -297,3 +297,25 @@ describe('BenchmarkIterationTable: expandable rows', () => {
     expect(texts(root, 'dl.headers dt.highlight')).toEqual(['retry-after']);
   });
 });
+
+describe('BenchmarkIterationTable: result wording', () => {
+  const row = (n: number, success: boolean): BenchmarkIteration => ({
+    iteration: n, status: 200, statusText: 'OK', duration: 5, size: 0, success, timestamp: 1000 + n,
+  });
+
+  it('says OK and FAIL in a plain benchmark', () => {
+    const root = render(BenchmarkIterationTable, { iterations: [row(1, true), row(2, false)] });
+    expect(texts(root, '.badge')).toEqual(['OK', 'FAIL']);
+  });
+
+  it('says As expected and Unexpected when rows are judged against an expectation', () => {
+    const root = render(BenchmarkIterationTable, {
+      iterations: [row(1, true), row(2, false)],
+      expected: ['Accepted', '429'],
+    });
+    expect(texts(root, '.badge')).toEqual(['As expected', 'Unexpected']);
+    // The colours still follow pass and fail
+    const badges = Array.from(root.querySelectorAll('.badge'));
+    expect(badges.map((b) => b.classList.contains('fail'))).toEqual([false, true]);
+  });
+});

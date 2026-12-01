@@ -121,7 +121,7 @@ Each check shows what the test observed, for example `4 requests accepted before
 
 Below the verdict, the **Statistics** section shows **Accepted** and **Limited** counts in place of **Success** and **Failed**.
 
-The iteration table has an **Expected** column that states what the test expected of each request: `Accepted` for the first **Limit** requests and for the recovery request, and the limited status, such as `429`, for the rest. **Result** shows `OK` when the response matched and `FAIL` when it didn't. A request that returned 200 when the test expected a 429 is marked `FAIL`, which shows which requests broke the limit.
+The iteration table has an **Expected** column that states what the test expected of each request: `Accepted` for the first **Limit** requests and for the recovery request, and the limited status, such as `429`, for the rest. **Result** shows `As expected` when the response matched and `Unexpected` when it didn't. A request that returned 200 when the test expected a 429 is marked `Unexpected`, which shows which requests broke the limit.
 
 The **Status codes** row and the other columns show the same details as a benchmark. The table has a column for each of these headers that at least one response sent: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`, `RateLimit`, and `RateLimit-Policy`. If your API uses other header names, list them in **Extra headers** to give them columns too.
 
