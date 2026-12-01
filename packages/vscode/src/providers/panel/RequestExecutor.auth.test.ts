@@ -206,6 +206,32 @@ describe('RequestExecutor - auth inheritance', () => {
     expect(authHandler.applyAuth.mock.calls[0][0]).toEqual(collectionAuth);
   });
 
+  it('keeps the auth the webview already resolved, with its variables substituted', async () => {
+    const collection = { id: 'col-1', name: 'My API', items: [] };
+    mockResolveRequestWithInheritance.mockReturnValue({
+      auth: { type: 'bearer', token: '{{authToken}}' },
+      headers: [],
+      variables: [],
+      inheritedFrom: 'My API',
+    });
+
+    const { executor, authHandler } = createExecutor({
+      collectionId: 'col-1',
+      requestId: 'req-1',
+      collections: [collection],
+    });
+    const webview = createMockWebview();
+
+    await executor.handleSendRequest(webview, 'panel-1', baseRequestData({
+      auth: { type: 'bearer', token: 'abc123' },
+      authInheritance: 'inherit',
+      authResolved: true,
+    }));
+
+    expect(authHandler.applyAuth).toHaveBeenCalledTimes(1);
+    expect(authHandler.applyAuth.mock.calls[0][0]).toEqual({ type: 'bearer', token: 'abc123' });
+  });
+
   it('uses panelInfo.requestId (not requestData.id) for inheritance lookup', async () => {
     const collection = { id: 'col-1', name: 'My API', items: [] };
 

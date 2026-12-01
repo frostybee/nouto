@@ -4,7 +4,34 @@
 
 import { substituteVariables, collectionScopedHeaders } from '../stores/environment.svelte';
 import { substitutePathParams } from '@nouto/core';
-import type { AuthState, BodyState, KeyValue, PathParam } from '../types';
+import { resolveRequestWithInheritance } from '@nouto/core/services/InheritanceService';
+import type { AuthInheritance, AuthState, BodyState, Collection, KeyValue, PathParam } from '../types';
+
+/**
+ * The auth a request is actually sent with, given its inheritance mode.
+ * - own (or unset): the request's own auth
+ * - none: no auth
+ * - inherit: the auth of the nearest folder or the collection. A request that
+ *   is not saved in a collection has nothing to inherit from and keeps its own.
+ *
+ * Call this before variable substitution so variables inside an inherited
+ * auth are substituted too.
+ */
+export function resolveEffectiveAuth(
+  collections: Collection[],
+  collectionId: string | null | undefined,
+  requestId: string | null | undefined,
+  ownAuth: AuthState,
+  authInheritance: AuthInheritance | undefined
+): AuthState {
+  if (authInheritance === 'none') return { type: 'none' };
+  if (authInheritance !== 'inherit') return ownAuth;
+  if (!collectionId || !requestId) return ownAuth;
+  const collection = collections.find(c => c.id === collectionId);
+  if (!collection) return ownAuth;
+  const resolved = resolveRequestWithInheritance(collection, requestId, 'inherit');
+  return resolved ? resolved.auth : ownAuth;
+}
 
 /**
  * Trim header names and values. Surrounding whitespace is not part of a field

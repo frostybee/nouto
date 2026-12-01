@@ -352,7 +352,8 @@ export class BenchmarkService {
     if (!text || !text.includes('{{')) return text;
 
     const activeEnv = envData.environments.find(e => e.id === envData.activeId);
-    // Collection variables have lowest priority, then global, then active environment (highest)
+    // The lookup below takes the first match, so the order here is highest
+    // priority first: collection/folder scoped, global, active environment.
     const envVars: EnvironmentVariable[] = [
       ...collectionVariables,
       ...(envData.globalVariables || []),

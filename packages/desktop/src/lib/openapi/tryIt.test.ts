@@ -42,7 +42,7 @@ paths:
         '200': { description: OK }
 `;
 
-function freshTab(): Record<string, any> {
+function freshTab(): Record<string, unknown> {
   return {
     id: 'tab-test',
     type: 'request',
@@ -61,7 +61,7 @@ function freshTab(): Record<string, any> {
 }
 
 describe('tryOperation', () => {
-  let tab: Record<string, any>;
+  let tab: Record<string, unknown>;
   let setView: ReturnType<typeof vi.fn<(view: string) => void>>;
 
   beforeEach(() => {

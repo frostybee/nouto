@@ -19,7 +19,10 @@ import { initImportExport, generateCollectionFromOpenApi } from './import-export
 import { collections, setCollections } from '@nouto/ui/stores/collections.svelte';
 import { getSession, openSession, resetAllSessions } from './openapi/session.svelte';
 import type { ExternalAnalysisResult } from '@nouto/core/services/openapi/externalRefs';
-import type { Collection } from '@nouto/core';
+import type { Collection, CollectionItem } from '@nouto/core';
+import type { IMessageBus } from '@nouto/transport';
+
+type Sent = { type: string; data?: unknown };
 
 const SPEC_YAML = `openapi: 3.1.0
 info:
@@ -43,7 +46,7 @@ paths:
 `;
 
 describe('generateCollectionFromOpenApi', () => {
-  let sent: any[];
+  let sent: Sent[];
   let localCollections: Collection[];
 
   beforeEach(() => {
@@ -56,7 +59,7 @@ describe('generateCollectionFromOpenApi', () => {
     localCollections = [];
     setCollections([]);
     initImportExport({
-      messageBus: { send: (m: any) => sent.push(m) } as any,
+      messageBus: { send: (m: Sent) => sent.push(m) } as unknown as IMessageBus,
       getCollections: () => localCollections,
       setCollections: (c) => {
         localCollections = c;
@@ -87,13 +90,13 @@ describe('generateCollectionFromOpenApi', () => {
     await generateCollectionFromOpenApi(openSession('/tmp/pets.yaml', SPEC_YAML, 'yaml'));
     const items = collections()[0].items;
     const requestNames: string[] = [];
-    const walk = (nodes: any[]) => {
+    const walk = (nodes: CollectionItem[]) => {
       for (const node of nodes) {
         if (node.type === 'folder') walk(node.children);
         else requestNames.push(node.name);
       }
     };
-    walk(items as any[]);
+    walk(items);
     expect(requestNames).toHaveLength(2);
     expect(new Set(requestNames).size).toBe(2);
   });

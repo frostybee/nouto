@@ -21,7 +21,7 @@ nouto run <collection-file> [options]
 |--------|-------------|---------|
 | `-e, --env <file>` | Environment file to load. See [environment files](/cli/configuration#environment-files). | None |
 | `-n, --env-name <name>` | Environment to activate. The match ignores case. | The environment set as `activeId` in the file, if any |
-| `--env-var <KEY=VALUE...>` | Set variables. Accepts several pairs, and you can repeat the flag. | None |
+| `--env-var <KEY=VALUE...>` | Set variables, overriding the same names from any other source. Accepts several pairs, and you can repeat the flag. | None |
 | `--env-file <file>` | Load variables from a dotenv file | None |
 | `--folder <name-or-id>` | Run only the requests in this folder and its subfolders. Matches the folder ID first, then the exact name. | Whole collection |
 | `--tags <tags>` | Run only requests that have every listed tag (comma-separated) | None |
@@ -74,11 +74,12 @@ The runner sends HTTP requests only. It skips gRPC, WebSocket, SSE, and GraphQL 
 The CLI uses these settings from the collection file:
 
 - The request's URL, query parameters, headers, and body. Body content is sent for `POST`, `PUT`, and `PATCH` requests only.
-- Pre-request and post-response scripts set on the collection, its folders, and the request, in sequential runs.
+- The headers set on the collection and on the request's folders. A header on the request replaces an inherited header of the same name.
+- Pre-request and post-response scripts set on the collection, its folders, and the request, in sequential runs. A request set to **Own Only** runs only its own scripts.
 - Assertions set on the collection, its folders, and the request.
-- Collection variables. Folder variables aren't applied.
+- Collection variables and the variables of the folders that contain the request.
 
-The CLI applies the auth configured on the request itself for Basic, Bearer Token, and API Key. For OAuth 2.0, it sends a token only when the active environment in the environment file already stores one for that configuration. It refreshes an expired token when a refresh token is stored, but it doesn't run OAuth flows. It doesn't apply AWS Signature v4, Digest, or NTLM auth, and it doesn't apply auth or headers inherited from a folder or the collection.
+The CLI applies Basic, Bearer Token, and API Key auth. For a request set to **Inherit**, it uses the auth of the request's folder or collection, as described in [Auth inheritance](/authentication/inheritance). For OAuth 2.0, it sends a token only when the active environment in the environment file already stores one for that configuration. It refreshes an expired token when a refresh token is stored, but it doesn't run OAuth flows. It doesn't apply AWS Signature v4, Digest, or NTLM auth.
 
 ## Iterations and data files
 
@@ -161,7 +162,7 @@ nouto run api-tests.nouto.json \
   --env-var baseUrl=https://staging.example.com token=$API_TOKEN
 ```
 
-`--env-var` doesn't replace a variable that another source already defines. See [variable precedence](/cli/configuration#variable-precedence).
+`--env-var` overrides a variable of the same name from the environment file or the collection. See [variable precedence](/cli/configuration#variable-precedence).
 
 ### Write an HTML report
 

@@ -121,6 +121,8 @@ export {
   countAllItems,
   collectScopedVariables,
 } from '../utils/collection-tree';
+export { applyEnvVarOverrides } from '../utils/env-var-overrides';
+export type { EnvVarOverrideResult } from '../utils/env-var-overrides';
 
 // Import parsers
 export { CurlParserService } from './CurlParserService';

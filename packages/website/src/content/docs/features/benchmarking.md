@@ -163,7 +163,7 @@ Click **Cancel** during the countdown to stop waiting. The verdict then covers t
 
 ### Auth in a rate limit test
 
-A request that inherits its auth from a folder or the collection is sent with that auth in VS Code. In the desktop app, the test uses the auth set on the request itself. This matters when the API limits each API key or user separately.
+A request that inherits its auth from a folder or the collection is sent with that auth. This matters when the API limits each API key or user separately.
 
 ## Export results
 

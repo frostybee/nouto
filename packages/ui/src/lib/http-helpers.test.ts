@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { resolveRequestVariables, trimHeaderRows } from './http-helpers';
+import { resolveRequestVariables, resolveEffectiveAuth, trimHeaderRows } from './http-helpers';
 import { setCollectionScopedHeaders, setGlobalVariables } from '../stores/environment.svelte';
-import type { AuthState, BodyState, KeyValue } from '../types';
+import type { AuthState, BodyState, Collection, KeyValue } from '../types';
 
 const row = (key: string, value: string): KeyValue => ({ id: key, key, value, enabled: true });
 
@@ -40,5 +40,72 @@ describe('header trimming', () => {
     const headers = resolveHeaders([row('Accept ', 'application/json')]);
     expect(headers).toHaveLength(1);
     expect(headers[0].value).toBe('application/json');
+  });
+});
+
+describe('resolveEffectiveAuth', () => {
+  const own: AuthState = { type: 'bearer', token: 'own-token' };
+  const folderAuth: AuthState = { type: 'bearer', token: '{{authToken}}' };
+  const collectionAuth: AuthState = { type: 'basic', username: 'u', password: 'p' };
+
+  function savedRequest(id: string) {
+    return {
+      type: 'request', id, name: id, method: 'GET', url: 'http://example.com',
+      params: [], headers: [], auth: own, body: { type: 'none', content: '' },
+    };
+  }
+
+  function makeCollection(folder: Record<string, unknown>): Collection {
+    return {
+      id: 'col-1', name: 'API', auth: collectionAuth,
+      items: [
+        { type: 'folder', id: 'f-1', name: 'Protected', children: [savedRequest('req-1')], ...folder },
+        savedRequest('req-root'),
+      ],
+    } as unknown as Collection;
+  }
+
+  it('keeps the own auth when the mode is own or unset', () => {
+    const cols = [makeCollection({ auth: folderAuth })];
+    expect(resolveEffectiveAuth(cols, 'col-1', 'req-1', own, undefined)).toBe(own);
+    expect(resolveEffectiveAuth(cols, 'col-1', 'req-1', own, 'own')).toBe(own);
+  });
+
+  it('drops a stored own auth when the mode is none', () => {
+    const cols = [makeCollection({ auth: folderAuth })];
+    expect(resolveEffectiveAuth(cols, 'col-1', 'req-1', own, 'none')).toEqual({ type: 'none' });
+  });
+
+  it('inherits from the nearest folder that has auth', () => {
+    const cols = [makeCollection({ auth: folderAuth })];
+    expect(resolveEffectiveAuth(cols, 'col-1', 'req-1', own, 'inherit')).toEqual(folderAuth);
+  });
+
+  it('inherits from the collection when the folder inherits too', () => {
+    const cols = [makeCollection({ authInheritance: 'inherit' })];
+    expect(resolveEffectiveAuth(cols, 'col-1', 'req-1', own, 'inherit')).toEqual(collectionAuth);
+    expect(resolveEffectiveAuth(cols, 'col-1', 'req-root', own, 'inherit')).toEqual(collectionAuth);
+  });
+
+  it('sends no auth when the folder is set to none', () => {
+    const cols = [makeCollection({ authInheritance: 'none' })];
+    expect(resolveEffectiveAuth(cols, 'col-1', 'req-1', own, 'inherit')).toEqual({ type: 'none' });
+  });
+
+  it('keeps the own auth when the request is not in a collection', () => {
+    const cols = [makeCollection({ auth: folderAuth })];
+    expect(resolveEffectiveAuth(cols, null, 'req-1', own, 'inherit')).toBe(own);
+    expect(resolveEffectiveAuth(cols, 'missing', 'req-1', own, 'inherit')).toBe(own);
+    expect(resolveEffectiveAuth(cols, 'col-1', undefined, own, 'inherit')).toBe(own);
+    expect(resolveEffectiveAuth(cols, 'col-1', 'unknown-id', own, 'inherit')).toBe(own);
+  });
+
+  it('lets variables in an inherited auth be substituted', () => {
+    setGlobalVariables([{ key: 'authToken', value: 'abc123', enabled: true }]);
+    const cols = [makeCollection({ auth: folderAuth })];
+    const auth = resolveEffectiveAuth(cols, 'col-1', 'req-1', own, 'inherit');
+    const resolved = resolveRequestVariables('http://example.com', { type: 'none', content: '' }, auth);
+    expect(resolved.auth.token).toBe('abc123');
+    setGlobalVariables([]);
   });
 });

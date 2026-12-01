@@ -15,6 +15,9 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 - The Benchmark tab title and header match the request tab the benchmark was opened from, instead of the name the request had when it was first saved. A benchmark also sends the request as last saved, not as it was when the panel opened.
 - Benchmarks send API Key auth, and the auth and headers a request inherits from its folder or collection.
+- The collection runner sends the auth and headers a request inherits from its folders and collection. Before, a request set to **Inherit** ran with the auth stored on the request itself. The runner also resolves folder variables for each request, and a request set to **Own Only** no longer runs the collection and folder scripts.
+- gRPC calls and GraphQL schema fetches use the auth a request inherits, and send none when the request is set to **No Auth**.
+- Variables in inherited auth are resolved when you send a request. Before, a folder or collection token such as `{{authToken}}` was sent as written.
 - **Delay between (ms)** applies between batches when **Concurrency** is above 1. Before, the field was hidden and the delay was ignored.
 
 ## [1.6.10] - 2026-11-26

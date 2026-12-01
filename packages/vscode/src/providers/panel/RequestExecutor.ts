@@ -107,9 +107,11 @@ export class RequestExecutor {
         Object.assign(headers, bodyResult.headerUpdates);
       }
 
-      // Resolve auth inheritance: if the request inherits auth, resolve from collection/folder chain
+      // Resolve auth inheritance: if the request inherits auth, resolve from collection/folder chain.
+      // When the webview has already resolved it (authResolved), keep its copy: that one has
+      // the variables substituted, and nothing on this side substitutes them.
       let effectiveAuth = requestData.auth;
-      if (requestData.authInheritance === 'inherit' && panelInfo?.collectionId) {
+      if (requestData.authInheritance === 'inherit' && panelInfo?.collectionId && !requestData.authResolved) {
         const collections = this.ctx.sidebarProvider.getCollections();
         const collection = collections.find((c: any) => c.id === panelInfo.collectionId);
         if (collection && panelInfo.requestId) {

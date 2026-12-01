@@ -22,7 +22,7 @@ nouto benchmark <collection-file> --request <name-or-id> [options]
 | `--request <name-or-id>` | Request to benchmark. Required. Matches the request ID first, then the name, ignoring case. | None |
 | `-e, --env <file>` | Environment file to load. See [environment files](/cli/configuration#environment-files). | None |
 | `-n, --env-name <name>` | Environment to activate. The match ignores case. | The environment set as `activeId` in the file, if any |
-| `--env-var <KEY=VALUE...>` | Set variables. Accepts several pairs, and you can repeat the flag. | None |
+| `--env-var <KEY=VALUE...>` | Set variables, overriding the same names from any other source. Accepts several pairs, and you can repeat the flag. | None |
 | `--env-file <file>` | Load variables from a dotenv file | None |
 | `-i, --iterations <n>` | Number of times to send the request | `100` |
 | `-c, --concurrency <n>` | Number of requests to send at the same time | `1` |

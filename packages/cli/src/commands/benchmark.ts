@@ -6,6 +6,7 @@ import { CollectionLoader, CliError } from '../services/collection-loader';
 import { EXIT } from '../lib/exit-codes';
 import {
   BenchmarkService,
+  applyEnvVarOverrides,
   collectScopedVariables,
   parseExpectedStatus,
   isStatusSpecError,
@@ -121,7 +122,7 @@ async function executeBenchmark(collectionFile: string, options: BenchmarkOption
   // Check the option combination before reading any file
   const rateLimitTest = parseRateLimitOptions(options, command);
 
-  const collection = await CollectionLoader.loadCollection(collectionFile);
+  let collection = await CollectionLoader.loadCollection(collectionFile);
 
   let envData: EnvironmentsData = { environments: [], activeId: null, globalVariables: [] };
   if (options.env) {
@@ -147,16 +148,13 @@ async function executeBenchmark(collectionFile: string, options: BenchmarkOption
     envData.activeId = env.id;
   }
 
+  // --env-var pairs win over every other source. The dotenv variables are
+  // already part of the globals here, so they are covered too.
   if (options.envVar && options.envVar.length > 0) {
     const overrides = CollectionLoader.parseEnvVarOverrides(options.envVar);
-    if (envData.activeId) {
-      const activeEnv = envData.environments.find(e => e.id === envData.activeId);
-      if (activeEnv) {
-        activeEnv.variables = [...activeEnv.variables, ...overrides];
-      }
-    } else {
-      envData.globalVariables = [...(envData.globalVariables || []), ...overrides];
-    }
+    const applied = applyEnvVarOverrides(envData, overrides, { collection });
+    envData = applied.envData;
+    collection = applied.collection ?? collection;
   }
 
   const request = findRequestByNameOrId(collection, options.request);

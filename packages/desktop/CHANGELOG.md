@@ -27,6 +27,9 @@ All notable changes to the Nouto desktop app will be documented in this file.
 
 ### Fixed
 
+- A request set to **Inherit** is sent with the auth of its folder or collection, and a request set to **No Auth** is sent without auth. Before, both were sent with whatever auth was still stored on the request. This applies to Send, gRPC calls, GraphQL schema fetches, benchmarks, rate limit tests, and the collection runner
+- The collection runner and benchmarks send the headers set on the collection and on the request's folders. In the runner, a collection or folder variable overrides a global variable of the same name, and each request uses the variables of its own folders
+- A rate limit test with **Check recovery** shows one notification when it finishes, instead of one after the burst and another after the recovery request
 - Benchmark **Req/s** for a concurrent run is computed from the run's wall-clock time. Before, it used the sum of all response times and reported a lower rate
 - **Delay between (ms)** stays visible when **Concurrency** is above 1, where it applies between batches. Before, the field was hidden but its last value still applied
 - The benchmark CSV export fills the `StatusText` column

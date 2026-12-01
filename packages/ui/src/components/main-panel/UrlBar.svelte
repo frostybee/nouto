@@ -1,7 +1,7 @@
 <script lang="ts">
   import { request, setMethod, setUrl, setHeaders, setAuth, setBody, isLoading, setLoading, downloadProgress, type HttpMethod } from '../../stores';
   import { setUrlAndParams, setPathParams, resetRequest, requestContext } from '../../stores/request.svelte';
-  import { resolveRequestVariables, trimHeaderRows } from '../../lib/http-helpers';
+  import { resolveRequestVariables, resolveEffectiveAuth, trimHeaderRows } from '../../lib/http-helpers';
   import { ui, setConnectionMode } from '../../stores/ui.svelte';
   import { postMessage as vsCodePostMessage } from '../../lib/vscode';
   import { tick } from 'svelte';
@@ -486,6 +486,11 @@
     return trimHeaderRows(rows.map(h => ({ ...h, key: substituteVariables(h.key), value: substituteVariables(h.value) })));
   }
 
+  /** The request's auth after applying its inheritance mode (own, inherit, none) */
+  function effectiveAuth() {
+    return resolveEffectiveAuth(collections, collectionId, requestContext()?.requestId, request.auth, request.authInheritance);
+  }
+
   function handleGrpcInvoke() {
     if (!currentUrl.trim() || loading || !request.grpc?.serviceName || !request.grpc?.methodName) return;
     messageBus({ type: 'grpcInvoke', data: JSON.parse(JSON.stringify({
@@ -493,7 +498,7 @@
       serviceName: request.grpc?.serviceName || '',
       methodName: request.grpc?.methodName || '',
       metadata: resolvedHeaderRows(),
-      auth: request.auth,
+      auth: effectiveAuth(),
       body: request.body.content ? substituteVariables(request.body.content) : '{}',
       useReflection: request.grpc?.useReflection ?? true,
       protoPaths: request.grpc?.protoPaths || [],
@@ -588,7 +593,7 @@
 
     try {
 
-    const { url: resolvedUrl, body, auth, params: resolvedParams, headers: resolvedHeaders, pathParams: resolvedPathParams } = resolveRequestVariables(currentUrl, request.body, request.auth, request.pathParams, request.params, request.headers);
+    const { url: resolvedUrl, body, auth, params: resolvedParams, headers: resolvedHeaders, pathParams: resolvedPathParams } = resolveRequestVariables(currentUrl, request.body, effectiveAuth(), request.pathParams, request.params, request.headers);
 
     // Build script chain from collection hierarchy
     const ctx = requestContext();
@@ -653,6 +658,7 @@
       auth,
       assertions: request.assertions || [],
       authInheritance: request.authInheritance,
+      authResolved: true,
       scriptInheritance: request.scriptInheritance,
       scripts: request.scripts,
       ssl: request.ssl,

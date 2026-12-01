@@ -19,7 +19,7 @@ import { openApiSession, openSession, resetAllSessions } from './session.svelte'
 
 const VALID_YAML = `openapi: 3.1.0\ninfo:\n  title: T\n  version: 1.0.0\npaths: {}\n`;
 
-type Posted = { type: string; data?: any };
+type Posted = { type: string; data: Record<string, unknown> };
 
 describe('previewAdapter', () => {
   let posted: Posted[];
@@ -32,9 +32,9 @@ describe('previewAdapter', () => {
     importExportMocks.generateCollectionFromOpenApi.mockReset();
     resetAllSessions();
     posted = [];
-    postSpy = vi.spyOn(window, 'postMessage').mockImplementation(((message: any) => {
+    postSpy = vi.spyOn(window, 'postMessage').mockImplementation(((message: Posted) => {
       posted.push(message);
-    }) as any);
+    }) as typeof window.postMessage);
   });
 
   afterEach(() => {
@@ -56,7 +56,7 @@ describe('previewAdapter', () => {
     expect(data.tryItEnabled).toBe(true);
     expect(data.version).toBe('3.1');
     expect(data.spec).toBeDefined();
-    expect(data.spec.openapi).toBe('3.1.0');
+    expect(data.spec).toMatchObject({ openapi: '3.1.0' });
     expect(data.externalRefsIncomplete).toBeUndefined();
   });
 

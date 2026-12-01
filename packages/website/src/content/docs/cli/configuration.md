@@ -51,7 +51,7 @@ nouto run collection.nouto.json \
   --env-var baseUrl=https://staging.example.com token=$API_TOKEN
 ```
 
-`--env-var` takes several pairs and you can repeat the flag. When an environment is active, the CLI adds the pairs to that environment. Otherwise, it adds them to the global variables. A pair only takes effect for a name that no earlier source in the precedence order defines.
+`--env-var` takes several pairs and you can repeat the flag. A pair overrides a variable of the same name from every other source: the environment file, a dotenv file, and the collection and its folders. When you give the same name twice, the last pair applies.
 
 ## Variable precedence
 
@@ -59,21 +59,25 @@ When several sources define the same variable, the CLI uses the first match in t
 
 For `nouto run`:
 
-1. Variables from the `--env-file` dotenv file.
-2. Global variables from the environment file. Values from the current data file row replace globals of the same name. `--env-var` pairs come next when no environment is active.
-3. Collection variables. Folder variables aren't applied.
-4. Variables of the active environment, followed by `--env-var` pairs.
+1. `--env-var` pairs.
+2. Variables from the `--env-file` dotenv file.
+3. Global variables from the environment file. Values from the current data file row replace globals of the same name.
+4. Collection variables and the variables of the folders that contain the request. A folder variable replaces a variable of the same name from the collection or from a folder above it.
+5. Variables of the active environment.
 
 For `nouto benchmark`:
 
-1. Collection variables and the variables of the folders that contain the request.
-2. Variables from the `--env-file` dotenv file.
-3. Global variables from the environment file, followed by `--env-var` pairs when no environment is active.
-4. Variables of the active environment, followed by `--env-var` pairs.
+1. `--env-var` pairs.
+2. Collection variables and the variables of the folders that contain the request.
+3. Variables from the `--env-file` dotenv file.
+4. Global variables from the environment file.
+5. Variables of the active environment.
 
 Dynamic variables such as `{{$uuid.v4}}` resolve before any of these sources. In `nouto run`, response references such as `{{$response.body.id}}` and `{{Login.$response.body.token}}` also resolve first.
 
-Because `--env-var` pairs come last, a pair has no effect on a variable that the collection, the global variables, or the active environment already define, even with an empty value. This includes the empty secret variables in an export from the VS Code extension. To supply a secret from the command line, remove the variable from the environment file, or put it in a dotenv file and pass it with `--env-file`.
+An `--env-var` pair also replaces a variable that another source defines with an empty value. This includes the empty secret variables in an export from the VS Code extension, so `--env-var token=$API_TOKEN` supplies a secret that the environment file names but leaves empty.
+
+In `nouto run` with a data file, a column with the same name as an `--env-var` pair takes precedence over the pair. The request uses the value from the current row.
 
 In `nouto run`, a script that calls `nt.setVar()` stores the value in the active environment, or in the global variables when you pass `'global'` as the scope. When no environment is active, a value set with the default scope isn't stored, so pass `'global'`. A stored value follows the same precedence for later requests in the iteration.
 

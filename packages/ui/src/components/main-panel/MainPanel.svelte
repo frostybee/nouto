@@ -46,7 +46,7 @@
   import CommandPaletteApp from '../palette/CommandPaletteApp.svelte';
   import Toast from '../shared/Toast.svelte';
   import { formatSize, substitutePathParams } from '@nouto/core';
-  import { getStatusClass, resolveRequestVariables } from '../../lib/http-helpers';
+  import { getStatusClass, resolveRequestVariables, resolveEffectiveAuth } from '../../lib/http-helpers';
   import { postMessage as vsCodePostMessage } from '../../lib/vscode';
   import { assertionResults, assertionSummary } from '../../stores/assertions.svelte';
   import { scriptOutput, clearScriptOutput } from '../../stores/scripts.svelte';
@@ -159,12 +159,17 @@
     setBody(body);
   }
 
+  /** The request's auth after applying its inheritance mode (own, inherit, none) */
+  function effectiveAuth(): AuthState {
+    return resolveEffectiveAuth(collections, collectionId, requestContext()?.requestId, request.auth, request.authInheritance);
+  }
+
   function handleRetry() {
     if (loading || !request.url.trim()) return;
     setLoading(true);
     clearScriptOutput();
 
-    const { url: resolvedUrl, body, auth, params: resolvedParams, headers: resolvedHeaders, pathParams: resolvedPathParams } = resolveRequestVariables(request.url, request.body, request.auth, request.pathParams, request.params, request.headers);
+    const { url: resolvedUrl, body, auth, params: resolvedParams, headers: resolvedHeaders, pathParams: resolvedPathParams } = resolveRequestVariables(request.url, request.body, effectiveAuth(), request.pathParams, request.params, request.headers);
 
     // Build script chain from collection hierarchy
     const ctx = requestContext();
@@ -226,6 +231,7 @@
         auth,
         assertions: request.assertions || [],
         authInheritance: request.authInheritance,
+        authResolved: true,
         scriptInheritance: request.scriptInheritance,
         scripts: request.scripts,
         ssl: request.ssl,
@@ -914,7 +920,7 @@
             onchange={handleBodyChange}
             url={request.url}
             headers={request.headers}
-            auth={request.auth}
+            auth={effectiveAuth()}
             zoom={requestZoom}
             zoomMin={ZOOM_MIN}
             zoomMax={ZOOM_MAX}

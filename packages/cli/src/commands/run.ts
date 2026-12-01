@@ -9,8 +9,7 @@ import { EXIT } from '../lib/exit-codes';
 import {
   CollectionRunnerService,
   RunnerExportService,
-  resolveVariablesForRequest,
-  getItemPath,
+  applyEnvVarOverrides,
 } from '@nouto/core/services';
 import type { RunnerExportFormat } from '@nouto/core/services';
 import type { CollectionRunConfig, EnvironmentsData, CollectionRunRequestResult } from '@nouto/core';
@@ -148,7 +147,7 @@ function parseProxyUrl(urlStr: string): { protocol: string; host: string; port: 
   };
 }
 
-function buildProxyConfig(options: RunOptions): Record<string, any> | undefined {
+function buildProxyConfig(options: RunOptions): CollectionRunConfig['proxy'] {
   if (options.noproxy) return undefined;
 
   const proxyUrl = options.proxy
@@ -168,7 +167,7 @@ function buildProxyConfig(options: RunOptions): Record<string, any> | undefined 
 }
 
 async function executeRun(collectionFile: string, options: RunOptions): Promise<void> {
-  const collection = await CollectionLoader.loadCollection(collectionFile);
+  let collection = await CollectionLoader.loadCollection(collectionFile);
 
   let envData: EnvironmentsData = {
     environments: [],
@@ -206,17 +205,17 @@ async function executeRun(collectionFile: string, options: RunOptions): Promise<
     envName = activeEnv?.name;
   }
 
-  // Apply --env-var overrides (highest priority — inject into active env)
+  // --env-var pairs win over every other source: the environment file, the
+  // dotenv file, and the collection and folder variables
   if (options.envVar && options.envVar.length > 0) {
     const overrides = CollectionLoader.parseEnvVarOverrides(options.envVar);
-    if (envData.activeId) {
-      const activeEnv = envData.environments.find(e => e.id === envData.activeId);
-      if (activeEnv) {
-        activeEnv.variables = [...activeEnv.variables, ...overrides];
-      }
-    } else {
-      envData.globalVariables = [...(envData.globalVariables || []), ...overrides];
-    }
+    const applied = applyEnvVarOverrides(envData, overrides, {
+      collection,
+      layers: envFileVariables ? [envFileVariables] : [],
+    });
+    envData = applied.envData;
+    collection = applied.collection ?? collection;
+    if (envFileVariables) envFileVariables = applied.layers[0];
   }
 
   // Parse tag filters

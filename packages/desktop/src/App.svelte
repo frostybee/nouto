@@ -153,6 +153,7 @@
     setHistoryStatsLoading,
   } from '@nouto/ui/stores/history.svelte';
   import { matchesBinding } from '@nouto/ui/lib/shortcuts';
+  import { resolveEffectiveAuth, resolveRequestVariables } from '@nouto/ui/lib/http-helpers';
   import {
     undoRequest,
     redoRequest,
@@ -1093,7 +1094,9 @@
         case 'benchmarkComplete': {
           setBenchmarkCompleted(message.data);
           const stats = message.data?.statistics;
-          if (stats) {
+          // A rate limit test with a recovery check is two runs. Stay quiet
+          // after the burst and notify once, when the recovery request is done.
+          if (stats && benchmarkState.rateLimitPhase !== 'waiting') {
             void notifyIfUnfocused(
               'Benchmark finished',
               `${message.data.requestName ?? 'Request'}: ${stats.totalIterations} iterations, ` +
@@ -2074,11 +2077,23 @@
   function handleStartBenchmark(data: { config: BenchmarkConfig }) {
     const reqStore = requestStore;
     const rawUrl = benchmarkState.requestUrl || reqStore.url || '';
-    const rawHeaders = (reqStore.headers || []).map((h) => ({
-      ...h,
-      key: substituteVariables(h.key || ''),
-      value: substituteVariables(h.value || ''),
-    }));
+    // Same auth and headers a single Send uses: the auth the request inherits
+    // (or none), and collection and folder headers under the request's own.
+    const effectiveAuth = resolveEffectiveAuth(
+      collections,
+      collectionId,
+      requestId,
+      reqStore.auth,
+      reqStore.authInheritance,
+    );
+    const resolved = resolveRequestVariables(
+      rawUrl,
+      reqStore.body,
+      effectiveAuth,
+      undefined,
+      undefined,
+      reqStore.headers || [],
+    );
     const rawParams = (reqStore.params || []).map((p) => ({
       ...p,
       key: substituteVariables(p.key || ''),
@@ -2096,10 +2111,10 @@
         config: data.config,
         method: benchmarkState.requestMethod || reqStore.method || 'GET',
         url: substituteVariables(rawUrl),
-        headers: rawHeaders,
+        headers: resolved.headers ?? [],
         params: rawParams,
         body: rawBody,
-        auth: reqStore.auth,
+        auth: resolved.auth,
         requestName: benchmarkState.requestName || '',
       }),
     });

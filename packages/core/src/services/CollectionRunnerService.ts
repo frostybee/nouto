@@ -5,6 +5,8 @@ import type { CookieContext } from './ScriptEngine';
 import { OAuthService } from './OAuthService';
 import { resolveScriptsForRequest } from './ScriptInheritanceService';
 import { resolveAssertionsForRequest } from './AssertionInheritanceService';
+import { getItemPath, resolveAuthForRequest, resolveHeadersForRequest } from './InheritanceService';
+import { collectScopedVariables } from '../utils/collection-tree';
 import { resolveDynamicVariable } from '../utils/dynamic-variables';
 import { splitSetCookieHeader } from '../utils/set-cookie';
 import { findHeaderKey, hasHeader } from '../utils/headers';
@@ -16,6 +18,8 @@ import type {
   CollectionRunResult,
   EnvironmentVariable,
   Collection,
+  AuthState,
+  KeyValue,
   ScriptLogEntry,
   ScriptTestResult,
   DataRow,
@@ -203,7 +207,7 @@ export class CollectionRunnerService {
         let preScripts: { source: string; level: string }[] = [];
         let postScripts: { source: string; level: string }[] = [];
 
-        if (collection) {
+        if (collection && request.scriptInheritance !== 'own') {
           const resolved = resolveScriptsForRequest(collection, request.id);
           preScripts = resolved.preRequestScripts;
           postScripts = resolved.postResponseScripts;
@@ -219,14 +223,14 @@ export class CollectionRunnerService {
 
         // Build request context for scripts
         const requestHeaders: Record<string, string> = {};
-        for (const h of request.headers || []) {
+        for (const h of this.resolveInherited(request, collection).headers) {
           if (h.enabled && h.key) {
             requestHeaders[h.key] = h.value;
           }
         }
 
         const scriptRequestContext = {
-          url: this.substituteVariables(request.url, iterEnvData, responseContext, requestNameToId),
+          url: this.substituteVariables(request.url, iterEnvData, responseContext, requestNameToId, this.scopedVariablesFor(request, collection)),
           method: request.method,
           headers: { ...requestHeaders },
           body: request.body?.content || null,
@@ -481,6 +485,33 @@ export class CollectionRunnerService {
     }
   }
 
+  /**
+   * Collection and folder variables in scope for one request. The folders on
+   * the request's own path win over the run-wide list passed to runCollection.
+   */
+  private scopedVariablesFor(request: SavedRequest, collection?: Collection | null): EnvironmentVariable[] {
+    if (!collection) return this._collectionVariables;
+    const own = collectScopedVariables(collection, request.id);
+    const ownKeys = new Set(own.map(v => v.key));
+    return [...own, ...this._collectionVariables.filter(v => !ownKeys.has(v.key))];
+  }
+
+  /**
+   * The auth and headers a request is sent with: its own, or the ones it
+   * inherits from its folders and collection. Disabled request headers are
+   * dropped first so they cannot hide an inherited header of the same name.
+   */
+  private resolveInherited(request: SavedRequest, collection?: Collection | null): { auth: AuthState | undefined; headers: KeyValue[] } {
+    const ownHeaders = (request.headers || []).filter(h => h.enabled);
+    if (!collection) return { auth: request.auth, headers: ownHeaders };
+    const ancestors = getItemPath(collection, request.id);
+    const effective = { ...request, headers: ownHeaders };
+    return {
+      auth: resolveAuthForRequest(collection, ancestors, effective).auth,
+      headers: resolveHeadersForRequest(collection, ancestors, effective),
+    };
+  }
+
   private async executeSingleRequest(
     request: SavedRequest,
     envData: EnvironmentsData,
@@ -492,8 +523,13 @@ export class CollectionRunnerService {
   ): Promise<CollectionRunRequestResult> {
     const startTime = Date.now();
 
+    // Variables, auth and headers the request inherits from its folders and collection
+    const scopedVariables = this.scopedVariablesFor(request, collection);
+    const sub = (text: string) => this.substituteVariables(text, envData, responseContext, requestNameToId, scopedVariables);
+    const { auth, headers: headerRows } = this.resolveInherited(request, collection);
+
     // Build resolved URL with variable substitution
-    let url = modifiedConfig?.url || this.substituteVariables(request.url, envData, responseContext, requestNameToId);
+    let url = modifiedConfig?.url || sub(request.url);
     // Auto-prepend http:// if no protocol specified (matches Postman/Insomnia behavior;
     // servers requiring HTTPS will redirect via 301/302)
     if (url && !/^[\w+.-]+:\/\//.test(url)) {
@@ -502,10 +538,10 @@ export class CollectionRunnerService {
 
     // Build headers
     const headers: Record<string, string> = {};
-    for (const h of request.headers || []) {
+    for (const h of headerRows) {
       if (h.enabled && h.key) {
-        headers[this.substituteVariables(h.key, envData, responseContext, requestNameToId)] =
-          this.substituteVariables(h.value, envData, responseContext, requestNameToId);
+        headers[sub(h.key)] =
+          sub(h.value);
       }
     }
 
@@ -518,8 +554,8 @@ export class CollectionRunnerService {
     const params: Record<string, string> = {};
     for (const p of request.params || []) {
       if (p.enabled && p.key) {
-        params[this.substituteVariables(p.key, envData, responseContext, requestNameToId)] =
-          this.substituteVariables(p.value, envData, responseContext, requestNameToId);
+        params[sub(p.key)] =
+          sub(p.value);
       }
     }
 
@@ -540,7 +576,7 @@ export class CollectionRunnerService {
       if (modifiedConfig?.body !== undefined) {
         config.data = modifiedConfig.body;
       } else {
-        const content = this.substituteVariables(request.body.content || '', envData, responseContext, requestNameToId);
+        const content = sub(request.body.content || '');
 
         if (request.body.type === 'json' && content) {
           try {
@@ -559,7 +595,7 @@ export class CollectionRunnerService {
         } else if (request.body.type === 'graphql' && content) {
           const payload: Record<string, any> = { query: content };
           if (request.body.graphqlVariables) {
-            const vars = this.substituteVariables(request.body.graphqlVariables, envData, responseContext, requestNameToId);
+            const vars = sub(request.body.graphqlVariables);
             try { payload.variables = JSON.parse(vars); } catch {}
           }
           if (request.body.graphqlOperationName) {
@@ -588,19 +624,19 @@ export class CollectionRunnerService {
     }
 
     // Handle auth
-    if (request.auth) {
-      if (request.auth.type === 'oauth2' && request.auth.oauth2) {
+    if (auth) {
+      if (auth.type === 'oauth2' && auth.oauth2) {
         // Look up token from environment.oauthTokens, auto-refresh if expired
         const activeEnv = envData.environments.find(e => e.id === envData.activeId);
-        const tokenKey = this.oauthService.getTokenKey(request.auth.oauth2);
+        const tokenKey = this.oauthService.getTokenKey(auth.oauth2);
         let token = activeEnv?.oauthTokens?.[tokenKey];
         if (token) {
-          if (this.oauthService.isTokenExpired(token) && token.refreshToken && request.auth.oauth2.tokenUrl) {
+          if (this.oauthService.isTokenExpired(token) && token.refreshToken && auth.oauth2.tokenUrl) {
             try {
               token = await this.oauthService.refreshToken(
-                request.auth.oauth2.tokenUrl,
-                request.auth.oauth2.clientId,
-                request.auth.oauth2.clientSecret,
+                auth.oauth2.tokenUrl,
+                auth.oauth2.clientId,
+                auth.oauth2.clientSecret,
                 token.refreshToken
               );
               if (activeEnv && activeEnv.oauthTokens) {
@@ -612,17 +648,17 @@ export class CollectionRunnerService {
           }
           headers['Authorization'] = `Bearer ${token.accessToken}`;
         }
-      } else if (request.auth.type === 'bearer' && request.auth.token) {
-        headers['Authorization'] = `Bearer ${this.substituteVariables(request.auth.token, envData, responseContext, requestNameToId)}`;
-      } else if (request.auth.type === 'basic' && request.auth.username) {
+      } else if (auth.type === 'bearer' && auth.token) {
+        headers['Authorization'] = `Bearer ${sub(auth.token)}`;
+      } else if (auth.type === 'basic' && auth.username) {
         config.auth = {
-          username: this.substituteVariables(request.auth.username, envData, responseContext, requestNameToId),
-          password: this.substituteVariables(request.auth.password || '', envData, responseContext, requestNameToId),
+          username: sub(auth.username),
+          password: sub(auth.password || ''),
         };
-      } else if (request.auth.type === 'apikey' && request.auth.apiKeyName && request.auth.apiKeyValue) {
-        const keyName = this.substituteVariables(request.auth.apiKeyName, envData, responseContext, requestNameToId);
-        const keyValue = this.substituteVariables(request.auth.apiKeyValue, envData, responseContext, requestNameToId);
-        if (request.auth.apiKeyIn === 'query') {
+      } else if (auth.type === 'apikey' && auth.apiKeyName && auth.apiKeyValue) {
+        const keyName = sub(auth.apiKeyName);
+        const keyValue = sub(auth.apiKeyValue);
+        if (auth.apiKeyIn === 'query') {
           params[keyName] = keyValue;
           config.params = params;
         } else {
@@ -755,16 +791,17 @@ export class CollectionRunnerService {
     envData: EnvironmentsData,
     responseContext: Map<string, any>,
     requestNameToId: Map<string, string>,
+    scopedVariables?: EnvironmentVariable[],
   ): string {
     if (!text || !text.includes('{{')) return text;
 
-    // Get active environment variables
-    // Priority: .env file < global < collection/folder scoped < active environment
+    // The lookup below takes the first match, so the order here is highest
+    // priority first: .env file, global, collection/folder scoped, active environment.
     const activeEnv = envData.environments.find(e => e.id === envData.activeId);
     const envVars: EnvironmentVariable[] = [
       ...(this._envFileVariables || []),
       ...(envData.globalVariables || []),
-      ...(this._collectionVariables || []),
+      ...(scopedVariables ?? this._collectionVariables ?? []),
       ...(activeEnv?.variables || []),
     ];
 

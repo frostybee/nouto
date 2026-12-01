@@ -14,7 +14,7 @@ The examples assume that your repository contains these files:
 - `tests/api-collection.nouto.json`, a collection exported with **Export** > **Nouto Collection**.
 - `tests/environments.json`, an environment file exported with **Export all environments**, with an environment named `CI`.
 
-They also assume that your CI system stores the API token as a secret named `API_TOKEN`, and that neither the environment file nor the collection defines a `token` variable. `--env-var` doesn't replace a variable that another source already defines. See [variable precedence](/cli/configuration#variable-precedence).
+They also assume that your CI system stores the API token as a secret named `API_TOKEN`. `--env-var` passes it to the run as the `token` variable, and it overrides a `token` variable that the environment file or the collection defines. See [variable precedence](/cli/configuration#variable-precedence).
 
 The CLI isn't published to npm, so each pipeline clones the Nouto repository and builds the CLI with Node.js and pnpm. To pin the CLI version, check out a specific commit instead of the default branch.
 

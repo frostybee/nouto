@@ -72,8 +72,12 @@ pub async fn start_collection_run(
         let envs = storage.load_environments().await.unwrap_or(Value::Null);
         (cols, envs)
     };
-    let mut env_variables =
-        build_env_variable_map(&environments_json, data.environment_id.as_deref());
+    // Variable layers, lowest to highest priority: globals, then the collection
+    // and folder variables of each request (resolved per request below), then
+    // the active environment. Variables set by scripts join the top layer.
+    let global_variables = build_env_variable_map(&environments_json, None);
+    let mut active_env_variables =
+        active_environment_variable_map(&environments_json, data.environment_id.as_deref());
 
     // Find the target collection
     let collections = collections_json
@@ -90,10 +94,6 @@ pub async fn start_collection_run(
         .and_then(|v| v.as_str())
         .unwrap_or("Unknown")
         .to_string();
-
-    // Collect collection-level and folder-level scoped variables
-    // (these override global/env variables with lower priority than active environment)
-    collect_scoped_variables(collection, data.folder_id.as_deref(), &mut env_variables);
 
     // Recursively collect all requests from items
     let items = if let Some(folder_id) = &data.folder_id {
@@ -208,8 +208,25 @@ pub async fn start_collection_run(
                     break 'outer;
                 }
 
+                // Variables in scope for this request
+                let raw_req_id = request_json
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let mut env_variables = request_variable_map(
+                    &global_variables,
+                    &collection,
+                    raw_req_id,
+                    &active_env_variables,
+                );
+
+                // Apply the auth and headers the request inherits from its folders and
+                // collection, before substitution so their variables are resolved too
+                let inherited_request = apply_inheritance(&collection, request_json);
+
                 // Apply variable substitution: environment variables first, then data row overrides
-                let mut effective_request = substitute_env_variables(request_json, &env_variables);
+                let mut effective_request =
+                    substitute_env_variables(&inherited_request, &env_variables);
                 if let Some(row) = data_row {
                     effective_request = substitute_data_variables(&effective_request, row);
                 }
@@ -365,6 +382,7 @@ pub async fn start_collection_run(
                     // Apply variable mutations to runner env
                     for var in &result.variables_to_set {
                         env_variables.insert(var.key.clone(), var.value.clone());
+                        active_env_variables.insert(var.key.clone(), var.value.clone());
                     }
 
                     // Apply request modifications
@@ -449,6 +467,7 @@ pub async fn start_collection_run(
                                 // Apply variable mutations to runner env
                                 for var in &script_result.variables_to_set {
                                     env_variables.insert(var.key.clone(), var.value.clone());
+                                    active_env_variables.insert(var.key.clone(), var.value.clone());
                                 }
 
                                 // Capture setNextRequest
@@ -912,20 +931,11 @@ fn substitute_data_variables(request: &Value, row: &HashMap<String, String>) -> 
     serde_json::from_str(&result).unwrap_or_else(|_| request.clone())
 }
 
-/// Build a map of environment variable names to values.
-/// Priority (lowest to highest): global variables, active environment variables.
-fn build_env_variable_map(
-    environments_json: &Value,
-    environment_id: Option<&str>,
-) -> HashMap<String, String> {
-    let mut vars = HashMap::new();
-
-    // 1. Global variables (lowest priority)
-    if let Some(globals) = environments_json
-        .get("globalVariables")
-        .and_then(|v| v.as_array())
-    {
-        for v in globals {
+/// Insert every enabled, named variable of a `variables` array into the map,
+/// replacing an existing entry of the same name.
+fn insert_enabled_variables(variables: Option<&Value>, vars: &mut HashMap<String, String>) {
+    if let Some(list) = variables.and_then(|v| v.as_array()) {
+        for v in list {
             let enabled = v.get("enabled").and_then(|b| b.as_bool()).unwrap_or(false);
             let key = v.get("key").and_then(|s| s.as_str()).unwrap_or("");
             let value = v.get("value").and_then(|s| s.as_str()).unwrap_or("");
@@ -934,35 +944,44 @@ fn build_env_variable_map(
             }
         }
     }
+}
 
-    // 2. Active environment variables (highest priority)
-    if let Some(id) = environment_id {
-        if !id.is_empty() {
-            if let Some(envs) = environments_json
-                .get("environments")
-                .and_then(|v| v.as_array())
-            {
-                for env in envs {
-                    let env_id = env.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                    if env_id == id {
-                        if let Some(env_vars) = env.get("variables").and_then(|v| v.as_array()) {
-                            for v in env_vars {
-                                let enabled =
-                                    v.get("enabled").and_then(|b| b.as_bool()).unwrap_or(false);
-                                let key = v.get("key").and_then(|s| s.as_str()).unwrap_or("");
-                                let value = v.get("value").and_then(|s| s.as_str()).unwrap_or("");
-                                if enabled && !key.is_empty() {
-                                    vars.insert(key.to_string(), value.to_string());
-                                }
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
+/// The enabled variables of one environment. Empty when no environment is selected.
+fn active_environment_variable_map(
+    environments_json: &Value,
+    environment_id: Option<&str>,
+) -> HashMap<String, String> {
+    let mut vars = HashMap::new();
+    let id = match environment_id {
+        Some(id) if !id.is_empty() => id,
+        _ => return vars,
+    };
+    if let Some(envs) = environments_json
+        .get("environments")
+        .and_then(|v| v.as_array())
+    {
+        if let Some(env) = envs
+            .iter()
+            .find(|env| env.get("id").and_then(|v| v.as_str()) == Some(id))
+        {
+            insert_enabled_variables(env.get("variables"), &mut vars);
         }
     }
+    vars
+}
 
+/// Build a map of environment variable names to values.
+/// Priority (lowest to highest): global variables, active environment variables.
+fn build_env_variable_map(
+    environments_json: &Value,
+    environment_id: Option<&str>,
+) -> HashMap<String, String> {
+    let mut vars = HashMap::new();
+    insert_enabled_variables(environments_json.get("globalVariables"), &mut vars);
+    vars.extend(active_environment_variable_map(
+        environments_json,
+        environment_id,
+    ));
     vars
 }
 
@@ -987,62 +1006,130 @@ fn substitute_env_variables(request: &Value, variables: &HashMap<String, String>
     serde_json::from_str(&result).unwrap_or_else(|_| request.clone())
 }
 
-/// Collect scoped variables from collection and folder ancestors.
-/// Variables are inserted into the map (overriding globals but not env variables,
-/// since env variables are already in the map with highest priority).
-fn collect_scoped_variables(
-    collection: &Value,
-    folder_id: Option<&str>,
-    vars: &mut HashMap<String, String>,
-) {
-    // Extract variables helper
-    fn extract_vars(item: &Value, vars: &mut HashMap<String, String>) {
-        if let Some(variables) = item.get("variables").and_then(|v| v.as_array()) {
-            for v in variables {
-                let enabled = v.get("enabled").and_then(|b| b.as_bool()).unwrap_or(false);
-                let key = v.get("key").and_then(|s| s.as_str()).unwrap_or("");
-                let value = v.get("value").and_then(|s| s.as_str()).unwrap_or("");
-                if enabled && !key.is_empty() {
-                    // Only insert if not already set by environment (higher priority)
-                    vars.entry(key.to_string())
-                        .or_insert_with(|| value.to_string());
-                }
-            }
-        }
+/// Collection and folder variables in scope for one request: the collection's
+/// first, then each folder on the request's path from the top down, so a folder
+/// overrides its parents.
+fn scoped_variables_for_request(collection: &Value, request_id: &str) -> HashMap<String, String> {
+    let mut vars = HashMap::new();
+    insert_enabled_variables(collection.get("variables"), &mut vars);
+    for folder in ancestor_folders(collection, request_id) {
+        insert_enabled_variables(folder.get("variables"), &mut vars);
     }
-
-    // Collection-level variables
-    extract_vars(collection, vars);
-
-    // If running a folder, also include the folder's variables
-    if let Some(fid) = folder_id {
-        if let Some(items) = collection.get("items").and_then(|v| v.as_array()) {
-            if let Some(folder) = find_folder_recursive(items, fid) {
-                extract_vars(&folder, vars);
-            }
-        }
-    }
+    vars
 }
 
-/// Recursively find a folder by ID
-fn find_folder_recursive(items: &[Value], folder_id: &str) -> Option<Value> {
-    for item in items {
-        let item_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
-        let item_id = item.get("id").and_then(|v| v.as_str()).unwrap_or("");
+/// Every variable one request can use. Priority, lowest to highest: globals,
+/// collection, folders (top down), active environment.
+fn request_variable_map(
+    global_variables: &HashMap<String, String>,
+    collection: &Value,
+    request_id: &str,
+    active_env_variables: &HashMap<String, String>,
+) -> HashMap<String, String> {
+    let mut vars = global_variables.clone();
+    vars.extend(scoped_variables_for_request(collection, request_id));
+    vars.extend(
+        active_env_variables
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone())),
+    );
+    vars
+}
 
-        if item_type == "folder" && item_id == folder_id {
-            return Some(item.clone());
+/// The folders between the collection and a request, outermost first.
+fn ancestor_folders(collection: &Value, request_id: &str) -> Vec<Value> {
+    let mut path = Vec::new();
+    if let Some(items) = collection.get("items").and_then(|v| v.as_array()) {
+        if !find_path_to_request(items, request_id, &mut path) {
+            path.clear();
         }
+    }
+    path
+}
 
-        if item_type == "folder" {
-            if let Some(children) = item.get("children").and_then(|v| v.as_array()) {
-                if let Some(found) = find_folder_recursive(children, folder_id) {
-                    return Some(found);
+fn no_auth() -> Value {
+    serde_json::json!({ "type": "none" })
+}
+
+/// The auth a request is sent with. Mirrors `resolveAuthForRequest` in
+/// `@nouto/core`: `own` (or unset) keeps the request's auth, `none` sends no
+/// auth, and `inherit` takes the auth of the nearest folder that defines its
+/// own, then the collection's. A folder set to `none` stops the search.
+fn resolve_inherited_auth(collection: &Value, folders: &[Value], request: &Value) -> Value {
+    let mode = request.get("authInheritance").and_then(|v| v.as_str());
+    match mode {
+        Some("none") => return no_auth(),
+        Some("inherit") => {}
+        _ => return request.get("auth").cloned().unwrap_or_else(no_auth),
+    }
+
+    let own_auth = |item: &Value| item.get("auth").filter(|a| a.is_object()).cloned();
+    for folder in folders.iter().rev() {
+        match folder.get("authInheritance").and_then(|v| v.as_str()) {
+            Some("none") => return no_auth(),
+            Some("inherit") => continue,
+            _ => {
+                if let Some(auth) = own_auth(folder) {
+                    return auth;
                 }
             }
         }
     }
-    None
+    own_auth(collection).unwrap_or_else(no_auth)
+}
+
+/// The header rows a request is sent with: the collection's, then each folder's
+/// from the top down, then the request's own. A later row replaces an earlier
+/// one with the same name, compared without case. Disabled rows are ignored.
+fn resolve_inherited_headers(collection: &Value, folders: &[Value], request: &Value) -> Vec<Value> {
+    let mut merged: Vec<(String, Value)> = Vec::new();
+    let levels = std::iter::once(collection)
+        .chain(folders.iter())
+        .chain(std::iter::once(request));
+    for level in levels {
+        let rows = match level.get("headers").and_then(|v| v.as_array()) {
+            Some(rows) => rows,
+            None => continue,
+        };
+        for row in rows {
+            let enabled = row
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let name = row
+                .get("key")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            if !enabled || name.is_empty() {
+                continue;
+            }
+            match merged.iter_mut().find(|(existing, _)| *existing == name) {
+                Some(entry) => entry.1 = row.clone(),
+                None => merged.push((name, row.clone())),
+            }
+        }
+    }
+    merged.into_iter().map(|(_, row)| row).collect()
+}
+
+/// A copy of the request with its effective auth and headers filled in.
+fn apply_inheritance(collection: &Value, request: &Value) -> Value {
+    let request_id = request.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    let folders = ancestor_folders(collection, request_id);
+    let mut effective = request.clone();
+    if let Some(obj) = effective.as_object_mut() {
+        obj.insert(
+            "auth".to_string(),
+            resolve_inherited_auth(collection, &folders, request),
+        );
+        obj.insert(
+            "headers".to_string(),
+            Value::Array(resolve_inherited_headers(collection, &folders, request)),
+        );
+    }
+    effective
 }
 
 /// Recursively find a folder's items by folder ID
@@ -1466,32 +1553,192 @@ mod tests {
         assert_eq!(result, request);
     }
 
-    #[test]
-    fn collect_scoped_variables_does_not_override_existing_env_var() {
-        let collection = serde_json::json!({
-            "variables": [{ "key": "shared", "value": "collection-val", "enabled": true }],
-        });
-        let mut vars = HashMap::new();
-        vars.insert("shared".to_string(), "env-val".to_string());
-        collect_scoped_variables(&collection, None, &mut vars);
-        assert_eq!(vars.get("shared").map(String::as_str), Some("env-val"));
-    }
-
-    #[test]
-    fn collect_scoped_variables_adds_folder_variables() {
-        let collection = serde_json::json!({
+    fn inheritance_collection() -> Value {
+        serde_json::json!({
+            "name": "API",
+            "auth": { "type": "basic", "username": "u", "password": "p" },
+            "headers": [
+                { "key": "Accept", "value": "text/plain", "enabled": true },
+                { "key": "X-Tenant", "value": "acme", "enabled": true },
+            ],
+            "variables": [
+                { "key": "shared", "value": "collection-val", "enabled": true },
+                { "key": "base", "value": "https://api.example.com", "enabled": true },
+            ],
             "items": [
                 {
                     "type": "folder",
-                    "id": "f1",
-                    "children": [],
-                    "variables": [{ "key": "folderVar", "value": "f-val", "enabled": true }],
-                }
-            ],
-        });
+                    "id": "outer",
+                    "name": "Outer",
+                    "auth": { "type": "bearer", "token": "{{token}}" },
+                    "headers": [{ "key": "X-Folder", "value": "outer", "enabled": true }],
+                    "variables": [{ "key": "shared", "value": "outer-val", "enabled": true }],
+                    "children": [
+                        {
+                            "type": "folder",
+                            "id": "inner",
+                            "name": "Inner",
+                            "authInheritance": "inherit",
+                            "variables": [
+                                { "key": "shared", "value": "inner-val", "enabled": true },
+                                { "key": "off", "value": "x", "enabled": false },
+                            ],
+                            "children": [
+                                {
+                                    "type": "request",
+                                    "id": "req-1",
+                                    "name": "Req",
+                                    "authInheritance": "inherit",
+                                    "auth": { "type": "bearer", "token": "stale" },
+                                    "headers": [
+                                        { "key": "accept", "value": "application/json", "enabled": true },
+                                        { "key": "X-Tenant", "value": "ignored", "enabled": false },
+                                    ],
+                                }
+                            ]
+                        }
+                    ]
+                },
+                { "type": "request", "id": "req-root", "name": "Root", "authInheritance": "inherit" },
+            ]
+        })
+    }
+
+    fn request_in(collection: &Value, id: &str) -> Value {
+        let items = collection.get("items").and_then(|v| v.as_array()).unwrap();
+        collect_requests(items)
+            .into_iter()
+            .find(|r| r["id"] == id)
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn scoped_variables_let_inner_folders_override_outer_ones() {
+        let collection = inheritance_collection();
+        let vars = scoped_variables_for_request(&collection, "req-1");
+        assert_eq!(vars.get("shared").map(String::as_str), Some("inner-val"));
+        assert_eq!(
+            vars.get("base").map(String::as_str),
+            Some("https://api.example.com")
+        );
+        assert!(!vars.contains_key("off"));
+
+        let root = scoped_variables_for_request(&collection, "req-root");
+        assert_eq!(
+            root.get("shared").map(String::as_str),
+            Some("collection-val")
+        );
+    }
+
+    #[test]
+    fn request_variable_map_orders_global_scoped_environment() {
+        let collection = inheritance_collection();
+        let mut globals = HashMap::new();
+        globals.insert("shared".to_string(), "global-val".to_string());
+        globals.insert("only_global".to_string(), "g".to_string());
+        let mut env = HashMap::new();
+        env.insert("base".to_string(), "https://env.example.com".to_string());
+
+        let vars = request_variable_map(&globals, &collection, "req-1", &env);
+        // A folder variable overrides a global of the same name
+        assert_eq!(vars.get("shared").map(String::as_str), Some("inner-val"));
+        // The active environment overrides the collection
+        assert_eq!(
+            vars.get("base").map(String::as_str),
+            Some("https://env.example.com")
+        );
+        assert_eq!(vars.get("only_global").map(String::as_str), Some("g"));
+    }
+
+    #[test]
+    fn inherited_auth_comes_from_the_nearest_folder_with_its_own_auth() {
+        let collection = inheritance_collection();
+        let request = request_in(&collection, "req-1");
+        let folders = ancestor_folders(&collection, "req-1");
+        let auth = resolve_inherited_auth(&collection, &folders, &request);
+        assert_eq!(auth["type"], "bearer");
+        assert_eq!(auth["token"], "{{token}}");
+    }
+
+    #[test]
+    fn inherited_auth_falls_back_to_the_collection_then_to_none() {
+        let mut collection = inheritance_collection();
+        let request = request_in(&collection, "req-root");
+        let auth = resolve_inherited_auth(&collection, &[], &request);
+        assert_eq!(auth["type"], "basic");
+
+        collection.as_object_mut().unwrap().remove("auth");
+        let auth = resolve_inherited_auth(&collection, &[], &request);
+        assert_eq!(auth["type"], "none");
+    }
+
+    #[test]
+    fn inherited_auth_stops_at_a_folder_set_to_none() {
+        let mut collection = inheritance_collection();
+        collection["items"][0]["children"][0]["authInheritance"] = serde_json::json!("none");
+        let request = request_in(&collection, "req-1");
+        let folders = ancestor_folders(&collection, "req-1");
+        let auth = resolve_inherited_auth(&collection, &folders, &request);
+        assert_eq!(auth["type"], "none");
+    }
+
+    #[test]
+    fn own_and_none_modes_do_not_inherit() {
+        let collection = inheritance_collection();
+        let folders = ancestor_folders(&collection, "req-1");
+        let mut request = request_in(&collection, "req-1");
+
+        request["authInheritance"] = serde_json::json!("own");
+        assert_eq!(
+            resolve_inherited_auth(&collection, &folders, &request)["token"],
+            "stale"
+        );
+
+        request.as_object_mut().unwrap().remove("authInheritance");
+        assert_eq!(
+            resolve_inherited_auth(&collection, &folders, &request)["token"],
+            "stale"
+        );
+
+        request["authInheritance"] = serde_json::json!("none");
+        assert_eq!(
+            resolve_inherited_auth(&collection, &folders, &request)["type"],
+            "none"
+        );
+    }
+
+    #[test]
+    fn inherited_headers_merge_top_down_and_the_request_wins() {
+        let collection = inheritance_collection();
+        let request = request_in(&collection, "req-1");
+        let folders = ancestor_folders(&collection, "req-1");
+        let headers = resolve_inherited_headers(&collection, &folders, &request);
+        let pairs: Vec<(&str, &str)> = headers
+            .iter()
+            .map(|h| (h["key"].as_str().unwrap(), h["value"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("accept", "application/json"),
+                // The disabled request row does not hide the collection header
+                ("X-Tenant", "acme"),
+                ("X-Folder", "outer"),
+            ]
+        );
+    }
+
+    #[test]
+    fn apply_inheritance_then_substitution_resolves_inherited_variables() {
+        let collection = inheritance_collection();
+        let request = request_in(&collection, "req-1");
         let mut vars = HashMap::new();
-        collect_scoped_variables(&collection, Some("f1"), &mut vars);
-        assert_eq!(vars.get("folderVar").map(String::as_str), Some("f-val"));
+        vars.insert("token".to_string(), "abc123".to_string());
+        let effective = substitute_env_variables(&apply_inheritance(&collection, &request), &vars);
+        assert_eq!(effective["auth"]["token"], "abc123");
+        assert_eq!(effective["headers"].as_array().unwrap().len(), 3);
+        assert_eq!(effective["id"], "req-1");
     }
 
     fn nested_collection() -> Value {

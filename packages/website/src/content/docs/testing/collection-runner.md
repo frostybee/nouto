@@ -122,13 +122,13 @@ If no request matches, the runner continues with the next request in order. Requ
 
 ## Variables in a run
 
-Before it sends each request, the runner resolves its `{{variable}}` references with the environment selected for the run. See [Variable substitution](/variables/variable-substitution).
+Before it sends each request, the runner resolves its `{{variable}}` references with the environment selected for the run, the global variables, and the variables of the request's collection and folders. See [Variable substitution](/variables/variable-substitution).
 
 Values that scripts set with `nt.setVar()`, and values that **Set Variable** assertions save, are available to the requests that run after them. In VS Code and the CLI, a request can also read an earlier response from the same run by name, for example `{{Login.$response.body.token}}`.
 
 ## Authentication
 
-The runner applies the request's own Basic, Bearer Token, API Key, and OAuth 2.0 settings. For OAuth 2.0, it uses the token already stored for the request. In VS Code and the CLI, the runner refreshes an expired token when a refresh token is available. The runner never starts a new authorization flow, so get a token in the request editor before the run.
+The runner applies Basic, Bearer Token, API Key, and OAuth 2.0 auth. For a request set to **Inherit**, it uses the auth of the request's folder or collection, as described in [Auth inheritance](/authentication/inheritance). It also sends the headers set on the collection and on the request's folders. For OAuth 2.0, it uses the token already stored for the request. In VS Code and the CLI, the runner refreshes an expired token when a refresh token is available. The runner never starts a new authorization flow, so get a token in the request editor before the run.
 
 ## Export results
 
