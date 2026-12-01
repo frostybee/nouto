@@ -18,6 +18,7 @@ import {
   hasLimitedResponse,
   applyRateLimitExpectations,
   describeRateLimitTest,
+  maskIterationSecrets,
 } from '@nouto/core/services';
 import type {
   EnvironmentsData,
@@ -366,11 +367,14 @@ async function executeRateLimitTest(
     const output = JSON.stringify(
       {
         ...burst,
-        // Each iteration's `success` says whether it did what the test expected of it
-        iterations: applyRateLimitExpectations(
-          test,
-          recoveryIteration ? [...burst.iterations, recoveryIteration] : burst.iterations,
-          burst.iterations.length,
+        // Each iteration's `success` says whether it did what the test expected of it.
+        // Reports end up in CI logs, so credentials in response headers are masked.
+        iterations: maskIterationSecrets(
+          applyRateLimitExpectations(
+            test,
+            recoveryIteration ? [...burst.iterations, recoveryIteration] : burst.iterations,
+            burst.iterations.length,
+          ),
         ),
         rateLimitTest: { config: test, verdict, ...(waitedMs !== undefined ? { waitedMs } : {}) },
       },

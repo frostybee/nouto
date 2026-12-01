@@ -3,8 +3,9 @@
 
 use crate::error::AppError;
 use crate::models::types::{
-    AuthState, AuthType, BenchmarkConfig, BenchmarkIteration, BenchmarkResult, BenchmarkStatistics,
-    BenchmarkStatusStat, DistributionBucket, HttpMethod, KeyValue, ResponseData,
+    AuthState, AuthType, BenchmarkConfig, BenchmarkIteration, BenchmarkResponseDetails,
+    BenchmarkResult, BenchmarkStatistics, BenchmarkStatusStat, ContentCategory, DistributionBucket,
+    HttpMethod, KeyValue, ResponseData,
 };
 use crate::services::http_client::{set_default_header, HttpClient, HttpRequestConfig};
 use serde::{Deserialize, Serialize};
@@ -61,6 +62,9 @@ pub async fn start_benchmark(
         matcher: parse_expected_status(config.expected_status.as_deref().unwrap_or(""))
             .unwrap_or(None),
         capture_headers: config.capture_headers.clone().unwrap_or_default(),
+        // Details are kept only for small runs, whatever the caller asks for
+        capture_details: config.capture_details.unwrap_or(false)
+            && total_iterations <= DETAILS_MAX_REQUESTS,
     });
 
     let request_name = data.request_name.clone().unwrap_or_default();
@@ -467,6 +471,93 @@ struct IterationOptions {
     /// None uses the default rule: no transport error and a status below 400
     matcher: Option<StatusMatcher>,
     capture_headers: Vec<String>,
+    /// Keep all headers and a body preview on each iteration
+    capture_details: bool,
+}
+
+// Limits on the response details kept per request. They mirror the constants in
+// packages/core/src/services/benchmarkDetails.ts.
+const DETAILS_MAX_REQUESTS: usize = 200;
+const DETAILS_BODY_PREVIEW_CHARS: usize = 8000;
+const DETAILS_MAX_HEADERS: usize = 100;
+const DETAILS_HEADER_VALUE_CHARS: usize = 4096;
+/// Above this size a JSON body is not re-indented before it is cut
+const DETAILS_PRETTY_PRINT_MAX_BYTES: usize = 1024 * 1024;
+
+/// Cut text to at most `max_chars` characters. Cutting on a character boundary
+/// keeps a multi-byte character whole. Returns the text and whether it was cut.
+fn truncate_text(text: &str, max_chars: usize) -> (String, bool) {
+    match text.char_indices().nth(max_chars) {
+        Some((byte_index, _)) => (text[..byte_index].to_string(), true),
+        None => (text.to_string(), false),
+    }
+}
+
+/// Build the details kept for one response: every header and a preview of the body
+fn build_response_details(response: &ResponseData) -> BenchmarkResponseDetails {
+    let mut headers = std::collections::BTreeMap::new();
+    let mut headers_truncated = false;
+    // Sorted first, so the same headers are kept on every run when the count cap applies
+    let mut names: Vec<&String> = response.headers.keys().collect();
+    names.sort();
+    for name in names {
+        if headers.len() >= DETAILS_MAX_HEADERS {
+            headers_truncated = true;
+            break;
+        }
+        let (value, cut) = truncate_text(&response.headers[name], DETAILS_HEADER_VALUE_CHARS);
+        headers_truncated |= cut;
+        headers.insert(name.clone(), value);
+    }
+    let content_type = response
+        .headers
+        .iter()
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.clone());
+
+    // Images, PDFs and other binary content arrive base64-encoded, which is not shown as text
+    let is_binary = matches!(
+        response.content_category,
+        Some(ContentCategory::Image) | Some(ContentCategory::Pdf) | Some(ContentCategory::Binary)
+    );
+
+    let (body_kind, text) = if is_binary {
+        ("binary", None)
+    } else {
+        match &response.data {
+            Value::Null => ("empty", None),
+            Value::String(s) if s.is_empty() => ("empty", None),
+            Value::String(s) => ("text", Some(s.clone())),
+            json => {
+                let formatted = if response.size > DETAILS_PRETTY_PRINT_MAX_BYTES {
+                    serde_json::to_string(json)
+                } else {
+                    serde_json::to_string_pretty(json)
+                };
+                match formatted {
+                    Ok(text) => ("json", Some(text)),
+                    Err(_) => ("text", Some(json.to_string())),
+                }
+            }
+        }
+    };
+
+    let (body, body_truncated) = match text {
+        Some(text) => {
+            let (preview, cut) = truncate_text(&text, DETAILS_BODY_PREVIEW_CHARS);
+            (Some(preview), cut)
+        }
+        None => (None, false),
+    };
+
+    BenchmarkResponseDetails {
+        headers,
+        headers_truncated: headers_truncated.then_some(true),
+        content_type,
+        body_kind: body_kind.to_string(),
+        body,
+        body_truncated: body_truncated.then_some(true),
+    }
 }
 
 /// Pick the named response headers, matching names in any letter case.
@@ -504,6 +595,9 @@ fn build_iteration(
                 Some(m) => m.matches(response.status),
                 None => !response.error.unwrap_or(false),
             };
+            let details = opts
+                .capture_details
+                .then(|| build_response_details(&response));
             BenchmarkIteration {
                 iteration,
                 status: response.status,
@@ -514,6 +608,7 @@ fn build_iteration(
                 error: None,
                 timestamp,
                 headers: pick_headers(&response.headers, &opts.capture_headers),
+                details,
             }
         }
         Err(e) => BenchmarkIteration {
@@ -526,6 +621,7 @@ fn build_iteration(
             error: Some(e),
             timestamp,
             headers: None,
+            details: None,
         },
     }
 }
@@ -679,7 +775,191 @@ mod tests {
             error: None,
             timestamp: 0,
             headers: None,
+            details: None,
         }
+    }
+
+    fn response(
+        data: Value,
+        category: ContentCategory,
+        headers: &[(&str, &str)],
+        size: usize,
+    ) -> ResponseData {
+        // Built from JSON so the test does not have to name every optional field
+        let mut response: ResponseData = serde_json::from_value(serde_json::json!({
+            "status": 200,
+            "statusText": "OK",
+            "headers": {},
+            "data": data,
+            "duration": 1,
+            "size": size,
+        }))
+        .expect("a valid ResponseData");
+        response.content_category = Some(category);
+        response.headers = headers
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        response
+    }
+
+    #[test]
+    fn truncates_on_a_character_boundary() {
+        assert_eq!(truncate_text("abcde", 5), ("abcde".to_string(), false));
+        assert_eq!(truncate_text("abcdef", 5), ("abcde".to_string(), true));
+        // Each of these characters is several bytes long
+        assert_eq!(
+            truncate_text("日本語のテキスト", 3),
+            ("日本語".to_string(), true)
+        );
+        assert_eq!(truncate_text("ab😀cd", 3), ("ab😀".to_string(), true));
+        assert_eq!(truncate_text("abc", 0), (String::new(), true));
+        assert_eq!(truncate_text("", 0), (String::new(), false));
+    }
+
+    #[test]
+    fn details_pretty_print_json() {
+        let r = response(
+            serde_json::json!({ "error": "Too Many Requests" }),
+            ContentCategory::Json,
+            &[("content-type", "application/json"), ("retry-after", "60")],
+            30,
+        );
+        let d = build_response_details(&r);
+        assert_eq!(d.body_kind, "json");
+        assert_eq!(
+            d.body.as_deref(),
+            Some("{\n  \"error\": \"Too Many Requests\"\n}")
+        );
+        assert_eq!(d.body_truncated, None);
+        assert_eq!(d.content_type.as_deref(), Some("application/json"));
+        assert_eq!(d.headers.get("retry-after"), Some(&"60".to_string()));
+        assert_eq!(d.headers_truncated, None);
+    }
+
+    #[test]
+    fn details_text_empty_and_binary_bodies() {
+        let text = response(
+            Value::String("<script>alert(1)</script>".into()),
+            ContentCategory::Html,
+            &[],
+            25,
+        );
+        let d = build_response_details(&text);
+        assert_eq!(d.body_kind, "text");
+        assert_eq!(d.body.as_deref(), Some("<script>alert(1)</script>"));
+
+        for empty in [Value::String(String::new()), Value::Null] {
+            let d = build_response_details(&response(empty, ContentCategory::Text, &[], 0));
+            assert_eq!(d.body_kind, "empty");
+            assert_eq!(d.body, None);
+        }
+
+        // Binary content arrives as base64 text, which must not be shown
+        for category in [
+            ContentCategory::Image,
+            ContentCategory::Pdf,
+            ContentCategory::Binary,
+        ] {
+            let r = response(Value::String("iVBORw0KGgo=".into()), category, &[], 8);
+            let d = build_response_details(&r);
+            assert_eq!(d.body_kind, "binary");
+            assert_eq!(d.body, None);
+        }
+    }
+
+    #[test]
+    fn details_cut_long_bodies() {
+        let long = "x".repeat(DETAILS_BODY_PREVIEW_CHARS + 1);
+        let d = build_response_details(&response(
+            Value::String(long),
+            ContentCategory::Text,
+            &[],
+            DETAILS_BODY_PREVIEW_CHARS + 1,
+        ));
+        assert_eq!(
+            d.body.as_ref().map(|b| b.chars().count()),
+            Some(DETAILS_BODY_PREVIEW_CHARS)
+        );
+        assert_eq!(d.body_truncated, Some(true));
+
+        let exact = "x".repeat(DETAILS_BODY_PREVIEW_CHARS);
+        let d = build_response_details(&response(
+            Value::String(exact),
+            ContentCategory::Text,
+            &[],
+            DETAILS_BODY_PREVIEW_CHARS,
+        ));
+        assert_eq!(d.body_truncated, None);
+    }
+
+    #[test]
+    fn details_do_not_reindent_json_above_the_size_limit() {
+        let r = response(
+            serde_json::json!({ "a": [1, 2, 3] }),
+            ContentCategory::Json,
+            &[],
+            DETAILS_PRETTY_PRINT_MAX_BYTES + 1,
+        );
+        assert_eq!(
+            build_response_details(&r).body.as_deref(),
+            Some("{\"a\":[1,2,3]}")
+        );
+    }
+
+    #[test]
+    fn details_cap_headers() {
+        let many: Vec<(String, String)> = (0..DETAILS_MAX_HEADERS + 5)
+            .map(|i| (format!("x-h-{i:03}"), "v".to_string()))
+            .collect();
+        let borrowed: Vec<(&str, &str)> =
+            many.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let d = build_response_details(&response(Value::Null, ContentCategory::Text, &borrowed, 0));
+        assert_eq!(d.headers.len(), DETAILS_MAX_HEADERS);
+        assert_eq!(d.headers_truncated, Some(true));
+        // The first headers by name are the ones kept
+        assert!(d.headers.contains_key("x-h-000"));
+
+        let long = "v".repeat(DETAILS_HEADER_VALUE_CHARS + 10);
+        let d = build_response_details(&response(
+            Value::Null,
+            ContentCategory::Text,
+            &[("x-long", long.as_str())],
+            0,
+        ));
+        assert_eq!(
+            d.headers["x-long"].chars().count(),
+            DETAILS_HEADER_VALUE_CHARS
+        );
+        assert_eq!(d.headers_truncated, Some(true));
+    }
+
+    #[test]
+    fn iterations_carry_details_only_when_asked() {
+        let make = || {
+            Ok(response(
+                serde_json::json!({ "ok": true }),
+                ContentCategory::Json,
+                &[("content-type", "application/json")],
+                11,
+            ))
+        };
+        let with = IterationOptions {
+            matcher: None,
+            capture_headers: Vec::new(),
+            capture_details: true,
+        };
+        let without = IterationOptions {
+            matcher: None,
+            capture_headers: Vec::new(),
+            capture_details: false,
+        };
+        assert!(build_iteration(1, 0, 5, make(), &with).details.is_some());
+        assert!(build_iteration(1, 0, 5, make(), &without).details.is_none());
+        // A request that got no response has nothing to show
+        let failed = build_iteration(1, 0, 5, Err("timeout".to_string()), &with);
+        assert!(failed.details.is_none());
+        assert_eq!(failed.error.as_deref(), Some("timeout"));
     }
 
     fn matcher(spec: &str) -> StatusMatcher {

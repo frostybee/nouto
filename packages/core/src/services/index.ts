@@ -56,7 +56,17 @@ export {
   applyRateLimitExpectations,
   countRateLimitOutcomes,
   describeRateLimitTest,
+  rateLimitKeepsDetails,
 } from './rateLimitTest';
+export {
+  DETAILS_MAX_REQUESTS,
+  DETAILS_BODY_PREVIEW_CHARS,
+  DETAILS_MAX_HEADERS,
+  DETAILS_HEADER_VALUE_CHARS,
+  buildResponseDetails,
+  truncateText,
+  maskIterationSecrets,
+} from './benchmarkDetails';
 export type { RateLimitEvaluationOptions } from './rateLimitTest';
 export type {
   BenchmarkExportFormat,

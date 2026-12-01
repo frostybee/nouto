@@ -76,6 +76,39 @@ describe('buildBenchmarkExport', () => {
     expect(parsed.rateLimitTest).toEqual(rateLimitTest);
   });
 
+  it('masks credentials in response details in the JSON, and leaves the body as received', () => {
+    const withDetails = {
+      ...input,
+      iterations: [
+        {
+          ...iterations[0],
+          details: {
+            headers: { 'set-cookie': 'session=abcdef123456; HttpOnly', 'retry-after': '60' },
+            bodyKind: 'json' as const,
+            body: '{"ok":true}',
+          },
+        },
+      ],
+    };
+    const parsed = JSON.parse(buildBenchmarkExport('json', withDetails).content);
+    expect(parsed.iterations[0].details).toEqual({
+      headers: { 'set-cookie': 'sess***Only', 'retry-after': '60' },
+      bodyKind: 'json',
+      body: '{"ok":true}',
+    });
+    // The caller's data is not changed
+    expect(withDetails.iterations[0].details.headers['set-cookie']).toBe('session=abcdef123456; HttpOnly');
+  });
+
+  it('writes no response details to the CSV', () => {
+    const file = buildBenchmarkExport('csv', {
+      ...input,
+      iterations: [{ ...iterations[0], details: { headers: { 'set-cookie': 'session=abcdef123456' }, bodyKind: 'empty' as const } }],
+    });
+    expect(file.content).not.toContain('session');
+    expect(file.content.split('\n')).toHaveLength(2);
+  });
+
   it('falls back to a generic file name when the request has no name', () => {
     expect(buildBenchmarkExport('json', { ...input, requestName: '' }).fileName).toBe('benchmark_benchmark.json');
   });

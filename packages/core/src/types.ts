@@ -642,6 +642,25 @@ export interface BenchmarkConfig {
    * `concurrency` and `delayBetweenMs` are ignored.
    */
   intervalMs?: number;
+  /**
+   * Keep every response's headers and a body preview on each iteration.
+   * Set only by the rate limit test, and honoured only for small runs.
+   */
+  captureDetails?: boolean;
+}
+
+/** One response's headers and a preview of its body, kept for a rate limit test */
+export interface BenchmarkResponseDetails {
+  /** Every response header. Names are lower-cased by the HTTP clients. */
+  headers: Record<string, string>;
+  /** True when headers were dropped or values cut to stay within the limits */
+  headersTruncated?: boolean;
+  contentType?: string;
+  bodyKind: 'json' | 'text' | 'binary' | 'empty';
+  /** Preview text. Absent for binary and empty bodies. */
+  body?: string;
+  /** True when the preview is shorter than the body */
+  bodyTruncated?: boolean;
 }
 
 // --- Rate limit test (a mode of the Benchmark panel) ---
@@ -697,6 +716,8 @@ export interface BenchmarkIteration {
   timestamp: number;
   /** Captured response headers, keyed by the names in `captureHeaders` */
   headers?: Record<string, string>;
+  /** All headers and a body preview, when the run kept response details */
+  details?: BenchmarkResponseDetails;
 }
 
 export interface BenchmarkStatusStat {

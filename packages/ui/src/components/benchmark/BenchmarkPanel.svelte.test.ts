@@ -3,7 +3,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { RATE_LIMIT_HEADERS } from '@nouto/core';
 import type { BenchmarkIteration, BenchmarkResult } from '../../types';
 import BenchmarkPanel from './BenchmarkPanel.svelte';
-import { benchmarkState, initBenchmark, setCompleted, updateRateLimitConfig } from '../../stores/benchmark.svelte';
+import { benchmarkState, initBenchmark, setCompleted, addIteration, updateRateLimitConfig } from '../../stores/benchmark.svelte';
 
 const START = 1_000_000;
 
@@ -89,7 +89,7 @@ describe('BenchmarkPanel: rate limit test', () => {
         data: {
           config: {
             iterations: 5, concurrency: 1, delayBetweenMs: 0, intervalMs: 0,
-            expectedStatus: '2xx, 429', captureHeaders: RATE_LIMIT_HEADERS,
+            expectedStatus: '2xx, 429', captureHeaders: RATE_LIMIT_HEADERS, captureDetails: true,
           },
         },
       },
@@ -315,5 +315,118 @@ describe('BenchmarkPanel: rate limit results', () => {
     flushSync();
     expect(cells('.stat-card .stat-label')).toEqual(['Total', 'Success', 'Failed', 'Req/s']);
     expect(cells('.iteration-section thead th')).not.toContain('Expected');
+  });
+});
+
+describe('BenchmarkPanel: response details', () => {
+  let target: HTMLElement;
+  let instance: Record<string, unknown> | undefined;
+
+  beforeEach(() => {
+    initBenchmark({ requestId: 'r1', requestName: 'Req', requestMethod: 'GET', requestUrl: 'https://api.example.com' });
+    target = document.createElement('div');
+    document.body.appendChild(target);
+    instance = mount(BenchmarkPanel, { target, props: { postMessage: vi.fn() } });
+    flushSync();
+  });
+
+  afterEach(() => {
+    if (instance) unmount(instance);
+    instance = undefined;
+    target.remove();
+  });
+
+  const click = (label: string) => {
+    Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!.click();
+    flushSync();
+  };
+  const toggles = () => Array.from(target.querySelectorAll<HTMLButtonElement>('button.toggle-btn'));
+  const openRows = () => Array.from(target.querySelectorAll('tr.detail-row')).map((r) => r.id);
+
+  const withDetails = (statuses: number[]): BenchmarkIteration[] =>
+    burst(statuses).map((it) => ({
+      ...it,
+      details: {
+        headers: { 'content-type': 'application/json', ...(it.status === 429 ? { 'retry-after': '5' } : {}) },
+        bodyKind: 'json' as const,
+        body: `{"request":${it.iteration}}`,
+      },
+    }));
+
+  function runTest(iterations: BenchmarkIteration[]) {
+    click('Rate limit test');
+    updateRateLimitConfig({ limit: 3, extraRequests: 2 });
+    flushSync();
+    click('Run test');
+    setCompleted(runResult(iterations));
+    flushSync();
+  }
+
+  it('lets a row of a finished rate limit test be expanded to its headers and body', () => {
+    runTest(withDetails([200, 200, 200, 429, 429]));
+    expect(toggles()).toHaveLength(5);
+
+    toggles()[3].click();
+    flushSync();
+    expect(openRows()).toEqual(['iteration-details-4']);
+    expect(target.querySelector('tr.detail-row pre.body')?.textContent).toBe('{"request":4}');
+    // The rate limit headers are the emphasised ones
+    const bold = Array.from(target.querySelectorAll('dl.headers dt.highlight')).map((el) => el.textContent);
+    expect(bold).toEqual(['retry-after']);
+  });
+
+  it('keeps a row open when the final result replaces the live rows', () => {
+    click('Rate limit test');
+    updateRateLimitConfig({ limit: 3, extraRequests: 2 });
+    flushSync();
+    click('Run test');
+    const live = withDetails([200, 200, 200, 429, 429]);
+    for (const row of live.slice(0, 2)) addIteration(row);
+    flushSync();
+
+    toggles()[1].click();
+    flushSync();
+    expect(openRows()).toEqual(['iteration-details-2']);
+
+    setCompleted(runResult(live));
+    flushSync();
+    expect(openRows()).toEqual(['iteration-details-2']);
+  });
+
+  it('closes the open rows when a new test starts', () => {
+    runTest(withDetails([200, 200, 200, 429, 429]));
+    toggles()[0].click();
+    flushSync();
+    expect(openRows()).toHaveLength(1);
+
+    click('New Test');
+    click('Run test');
+    setCompleted(runResult(withDetails([200, 200, 200, 429, 429])));
+    flushSync();
+    expect(openRows()).toHaveLength(0);
+  });
+
+  it('has no expand column when the run kept no details', () => {
+    runTest(burst([200, 200, 200, 429, 429]));
+    expect(toggles()).toHaveLength(0);
+  });
+
+  it('has no expand column after a plain benchmark', () => {
+    click('Run Benchmark');
+    setCompleted(runResult(burst([200, 200])));
+    flushSync();
+    expect(toggles()).toHaveLength(0);
+  });
+
+  it('sends the details with an export request, for the host to mask and write', () => {
+    const postMessage = vi.fn();
+    unmount(instance!);
+    instance = mount(BenchmarkPanel, { target, props: { postMessage } });
+    flushSync();
+    runTest(withDetails([200, 200, 200, 429, 429]));
+    click('Export JSON');
+
+    const message = postMessage.mock.calls.map((c) => c[0]).find((m) => m.type === 'exportBenchmarkResults');
+    expect(message.data.rateLimitTest.iterations[3].details.body).toBe('{"request":4}');
   });
 });

@@ -6,6 +6,7 @@ import type {
   RateLimitTestVerdict,
 } from '../types';
 import { elapsedMs } from './benchmarkStatus';
+import { maskIterationSecrets } from './benchmarkDetails';
 
 export type BenchmarkExportFormat = 'json' | 'csv';
 
@@ -65,7 +66,9 @@ export function buildBenchmarkExport(format: BenchmarkExportFormat, input: Bench
       config: input.config,
       statistics: input.statistics ?? null,
       ...(input.rateLimitTest ? { rateLimitTest: input.rateLimitTest } : {}),
-      iterations: input.iterations,
+      // Exported files get shared, so credentials in response headers are masked.
+      // Body previews are written as received.
+      iterations: maskIterationSecrets(input.iterations),
     },
     null,
     2,

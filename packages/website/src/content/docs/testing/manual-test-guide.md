@@ -2151,6 +2151,20 @@ Use an API of your own that limits requests, with a short window such as 3 reque
 
 `- [ ] Pass`
 
+### 21.13 Response Details in a Rate Limit Test
+
+**Steps:**
+1. Run the rate limit test from 21.9 against `https://httpbin.org/get`.
+2. In the iteration table, click the first row.
+3. Click the arrow at the start of the second row.
+4. Select some text in the first row's body with the mouse.
+5. Click the first row again, outside the expanded details.
+6. Click **Export JSON**, save the file, and open it.
+
+**Expected:** After step 2, the row expands to show `200 OK`, the response headers sorted by name, and the JSON body, indented. After step 3, both rows are open. After step 4, the text is selected and the row stays open. After step 5, the first row closes and the second stays open. In the exported file, each iteration has a `details` object with `headers` and `body`.
+
+`- [ ] Pass`
+
 ---
 
 ## Section 22: OpenAPI Editor
@@ -2843,7 +2857,7 @@ After completing all sections, count your results:
 | 18 | GraphQL Subscriptions | 4 | __ | __ |
 | 19 | gRPC | 10 | __ | __ |
 | 20 | Mock Server | 8 | __ | __ |
-| 21 | Benchmarking | 12 | __ | __ |
+| 21 | Benchmarking | 13 | __ | __ |
 | 22 | OpenAPI Editor | 6 | __ | __ |
 | 23 | Code Generation | 3 | __ | __ |
 | 24 | Import Collections | 11 | __ | __ |

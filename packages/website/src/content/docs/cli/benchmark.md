@@ -140,6 +140,18 @@ When no request was limited, or when fewer requests were accepted than the limit
 
 With `--reporter json`, the output is the benchmark result of the requests, with the recovery request appended to `iterations` and a `rateLimitTest` object that holds the settings (`config`), the `verdict`, and `waitedMs` when the command waited. In `iterations`, `success` is `true` when the request did what the test expected: accepted for the first `--rate-limit` requests and the recovery request, limited for the rest. The verdict's `hint` field holds the hint, when there is one.
 
+For a test of up to 200 requests, each iteration also has a `details` object:
+
+| Field | Content |
+|-------|---------|
+| `headers` | Every response header. The values of headers that carry credentials, such as `set-cookie` and `authorization`, are masked, for example `sess***Only`. |
+| `contentType` | The response's content type, when it has one |
+| `bodyKind` | `json`, `text`, `binary`, or `empty` |
+| `body` | The first 8,000 characters of the body, with JSON indented. Absent for binary and empty bodies. |
+| `bodyTruncated`, `headersTruncated` | `true` when the body preview or the headers were cut |
+
+The body preview is not masked. If your API returns tokens in response bodies, treat the JSON output as sensitive.
+
 ### Check statuses without a verdict
 
 To record rate limit headers during an ordinary benchmark, or to accept 429 responses without asserting how many there are, use `--expect-status` and `--capture-header`:

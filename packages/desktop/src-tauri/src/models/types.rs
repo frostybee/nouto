@@ -810,6 +810,31 @@ pub struct BenchmarkConfig {
     /// `concurrency` and `delay_between_ms` are ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interval_ms: Option<i64>,
+    /// Keep every response's headers and a body preview on each iteration.
+    /// Set only by the rate limit test, and honoured only for small runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture_details: Option<bool>,
+}
+
+/// One response's headers and a preview of its body, kept for a rate limit test
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkResponseDetails {
+    /// Every response header, names lower-cased. A BTreeMap keeps the JSON order stable.
+    pub headers: std::collections::BTreeMap<String, String>,
+    /// True when headers were dropped or values cut to stay within the limits
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers_truncated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<String>,
+    /// "json", "text", "binary", or "empty"
+    pub body_kind: String,
+    /// Preview text. Absent for binary and empty bodies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    /// True when the preview is shorter than the body
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_truncated: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -828,6 +853,9 @@ pub struct BenchmarkIteration {
     /// Captured response headers, keyed by the names in `capture_headers`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headers: Option<HashMap<String, String>>,
+    /// All headers and a body preview, when the run kept response details
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<BenchmarkResponseDetails>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

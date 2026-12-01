@@ -687,6 +687,100 @@ describe('BenchmarkService', () => {
     });
   });
 
+  describe('run - response details', () => {
+    const response = () =>
+      makeMockResponse({
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: { 'content-type': 'application/json', 'retry-after': '60', 'set-cookie': 'session=abcdef123456' },
+        data: { error: 'Too Many Requests' },
+      });
+
+    it('keeps all headers and a body preview when the run asks for details', async () => {
+      mockExecuteRequest.mockResolvedValue(response());
+      const result = await service.run(
+        makeRequest(), makeConfig({ iterations: 1, captureDetails: true }), makeEnvData(), jest.fn(), jest.fn(),
+      );
+      expect(result.iterations[0].details).toEqual({
+        headers: { 'content-type': 'application/json', 'retry-after': '60', 'set-cookie': 'session=abcdef123456' },
+        contentType: 'application/json',
+        bodyKind: 'json',
+        body: '{\n  "error": "Too Many Requests"\n}',
+      });
+    });
+
+    it('keeps no details unless the run asks for them', async () => {
+      mockExecuteRequest.mockResolvedValue(response());
+      const result = await service.run(makeRequest(), makeConfig({ iterations: 2 }), makeEnvData(), jest.fn(), jest.fn());
+      for (const iteration of result.iterations) expect(iteration).not.toHaveProperty('details');
+    });
+
+    it('keeps no details in a run of more than 200 requests', async () => {
+      mockExecuteRequest.mockResolvedValue(response());
+      const atLimit = await service.run(
+        makeRequest(), makeConfig({ iterations: 200, captureDetails: true }), makeEnvData(), jest.fn(), jest.fn(),
+      );
+      expect(atLimit.iterations.every(i => i.details !== undefined)).toBe(true);
+
+      const over = await service.run(
+        makeRequest(), makeConfig({ iterations: 201, captureDetails: true }), makeEnvData(), jest.fn(), jest.fn(),
+      );
+      expect(over.iterations.some(i => i.details !== undefined)).toBe(false);
+    });
+
+    it('keeps no details for a request that got no response', async () => {
+      mockExecuteRequest.mockRejectedValue(new Error('socket hang up'));
+      const result = await service.run(
+        makeRequest(), makeConfig({ iterations: 1, captureDetails: true }), makeEnvData(), jest.fn(), jest.fn(),
+      );
+      expect(result.iterations[0]).toMatchObject({ status: 0, error: 'socket hang up' });
+      expect(result.iterations[0]).not.toHaveProperty('details');
+    });
+
+    it('still records the response when building the details fails', async () => {
+      // A header value whose conversion to text throws
+      const hostile = { toString() { throw new Error('boom'); } };
+      mockExecuteRequest.mockResolvedValue(makeMockResponse({ status: 200, headers: { 'x-bad': hostile } }));
+      const result = await service.run(
+        makeRequest(), makeConfig({ iterations: 1, captureDetails: true }), makeEnvData(), jest.fn(), jest.fn(),
+      );
+      expect(result.iterations[0]).toMatchObject({ status: 200, success: true });
+      expect(result.iterations[0]).not.toHaveProperty('details');
+      expect(result.iterations[0]).not.toHaveProperty('error');
+    });
+
+    it('measures a binary body by its byte length and does not show it', async () => {
+      mockExecuteRequest.mockResolvedValue(
+        makeMockResponse({ headers: { 'content-type': 'image/png' }, data: Buffer.alloc(2048) }),
+      );
+      const result = await service.run(
+        makeRequest(), makeConfig({ iterations: 1, captureDetails: true }), makeEnvData(), jest.fn(), jest.fn(),
+      );
+      expect(result.iterations[0].size).toBe(2048);
+      expect(result.iterations[0].details).toMatchObject({ bodyKind: 'binary', contentType: 'image/png' });
+      expect(result.iterations[0].details).not.toHaveProperty('body');
+    });
+
+    it('does not count the time spent building details in the duration', async () => {
+      jest.useFakeTimers();
+      try {
+        const data = Array.from({ length: 500 }, (_, i) => ({ id: i }));
+        mockExecuteRequest.mockImplementation(async () => {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          return makeMockResponse({ data });
+        });
+        const run = service.run(
+          makeRequest(), makeConfig({ iterations: 1, captureDetails: true }), makeEnvData(), jest.fn(), jest.fn(),
+        );
+        await jest.advanceTimersByTimeAsync(500);
+        const result = await run;
+        expect(result.iterations[0].duration).toBe(100);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
   describe('run - captured headers', () => {
     it('records the named headers in any letter case, keyed by the name given', async () => {
       mockExecuteRequest.mockResolvedValue(

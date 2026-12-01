@@ -376,3 +376,28 @@ describe('form fields: info buttons and extra headers', () => {
     expect(root.querySelector<HTMLInputElement>('#rl-extra-headers')!.value).toBe('X-Quota-Used, X-Plan');
   });
 });
+
+describe('RateLimitTestForm: response details limit', () => {
+  const baseTest: RateLimitTestConfig = {
+    limit: 3, windowSeconds: 60, extraRequests: 2, intervalMs: 0, limitedStatus: 429, checkRecovery: false,
+  };
+  const note = (root: HTMLElement) => root.querySelector('.form-note')?.textContent?.replace(/\s+/g, ' ').trim();
+
+  it('says nothing for a test of up to 200 requests', () => {
+    expect(note(render(RateLimitTestForm, { config: baseTest, onUpdate: vi.fn(), onStart: vi.fn() }))).toBeUndefined();
+    const atLimit = render(RateLimitTestForm, {
+      config: { ...baseTest, limit: 198 }, onUpdate: vi.fn(), onStart: vi.fn(),
+    });
+    expect(note(atLimit)).toBeUndefined();
+  });
+
+  it('explains that a larger test keeps no response details, without blocking it', () => {
+    const root = render(RateLimitTestForm, {
+      config: { ...baseTest, limit: 199 }, onUpdate: vi.fn(), onStart: vi.fn(),
+    });
+    expect(note(root)).toBe(
+      'Response details (the headers and body of each response) are kept only for tests of up to 200 requests.',
+    );
+    expect(root.querySelector<HTMLButtonElement>('.start-btn')!.disabled).toBe(false);
+  });
+});

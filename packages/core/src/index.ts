@@ -15,6 +15,7 @@ export * from './utils/validation';
 export * from './utils/json';
 export * from './utils/set-cookie';
 export * from './utils/headers';
+export * from './utils/redact';
 
 // Codegen
 export * from './codegen';
@@ -66,5 +67,15 @@ export {
   applyRateLimitExpectations,
   countRateLimitOutcomes,
   describeRateLimitTest,
+  rateLimitKeepsDetails,
 } from './services/rateLimitTest';
+export {
+  DETAILS_MAX_REQUESTS,
+  DETAILS_BODY_PREVIEW_CHARS,
+  DETAILS_MAX_HEADERS,
+  DETAILS_HEADER_VALUE_CHARS,
+  buildResponseDetails,
+  truncateText,
+  maskIterationSecrets,
+} from './services/benchmarkDetails';
 export type { RateLimitEvaluationOptions } from './services/rateLimitTest';

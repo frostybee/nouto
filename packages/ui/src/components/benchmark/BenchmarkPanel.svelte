@@ -25,7 +25,12 @@
 
   const bench = $derived(benchmarkState);
 
+  // Open rows of the iteration table. Held here because the live table and the
+  // results table are separate instances, and a row should stay open across the switch.
+  let expandedRows = $state(new Set<number>());
+
   function handleStart() {
+    expandedRows = new Set();
     setRunning();
     postMessage({
       type: 'startBenchmark',
@@ -35,6 +40,7 @@
 
   // A rate limit test is one or two benchmark runs: the burst, then one request after a wait
   function handleStartRateLimit() {
+    expandedRows = new Set();
     const config = startRateLimitTest();
     postMessage({ type: 'startBenchmark', data: { config } });
   }
@@ -188,7 +194,13 @@
         </div>
       </div>
       {#if bench.iterations.length > 0}
-        <BenchmarkIterationTable iterations={bench.iterations} captureHeaders={tableHeaders} hideEmptyHeaders={isRateLimit} />
+        <BenchmarkIterationTable
+          iterations={bench.iterations}
+          captureHeaders={tableHeaders}
+          hideEmptyHeaders={isRateLimit}
+          highlightHeaders={isRateLimit ? tableHeaders : []}
+          bind:expandedRows
+        />
       {/if}
     {:else if bench.status === 'completed' || bench.status === 'cancelled'}
       <div class="results-actions">
@@ -214,6 +226,8 @@
         hideEmptyHeaders={isRateLimit}
         separator={recoverySeparator}
         expected={expectedLabels}
+        highlightHeaders={isRateLimit ? tableHeaders : []}
+        bind:expandedRows
       />
     {/if}
   </div>

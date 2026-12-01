@@ -87,7 +87,7 @@ describe('benchmark store: rate limit test', () => {
     const config = startRateLimitTest();
     expect(config).toEqual({
       iterations: 5, concurrency: 1, delayBetweenMs: 0, intervalMs: 0,
-      expectedStatus: '2xx, 429', captureHeaders: RATE_LIMIT_HEADERS,
+      expectedStatus: '2xx, 429', captureHeaders: RATE_LIMIT_HEADERS, captureDetails: true,
     });
     expect(benchmarkState.status).toBe('running');
     expect(benchmarkState.rateLimitPhase).toBe('burst');

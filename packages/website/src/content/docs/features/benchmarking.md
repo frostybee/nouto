@@ -125,6 +125,25 @@ The iteration table has an **Expected** column that states what the test expecte
 
 The **Status codes** row and the other columns show the same details as a benchmark. The table has a column for each of these headers that at least one response sent: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`, `RateLimit`, and `RateLimit-Policy`. If your API uses other header names, list them in **Extra headers** to give them columns too.
 
+### Inspect a response
+
+To see what the API sent for a request, click its row in the iteration table, or the arrow at the start of the row. The row expands to show:
+
+- the status line, such as `429 Too Many Requests`
+- every response header, sorted by name, with the rate limit headers in bold
+- the response body, with JSON indented for reading
+
+Click the row again to close it. Several rows can be open at once, which helps when you compare an accepted response with a limited one. **Copy headers** and **Copy body** copy what is shown.
+
+Use the expanded row to check the body of your 429 response, or to find the name your API uses for a rate limit header before you add it to **Extra headers**.
+
+The details have these limits:
+
+- The body preview shows the first 8,000 characters. A note under the preview states the full size when the body is longer.
+- Binary responses, such as images and PDFs, aren't shown. The row states their content type and size.
+- Details are kept only for tests of up to 200 requests. In a larger test, the rows don't expand, and the form says so before you run it.
+- A request that got no response has nothing to expand. Its **Error** column states what went wrong.
+
 ### Check that the limit resets
 
 Turn on **Check recovery** to confirm that the API accepts requests again after the window. When the last request has been limited, the panel counts down and then sends one more request.
@@ -141,7 +160,7 @@ A request that inherits its auth from a folder or the collection is sent with th
 
 Click **Export JSON** or **Export CSV**, then choose where to save the file.
 
-- The JSON file contains the request name, method, URL, run settings, statistics, and every iteration. After a rate limit test, it also contains the test settings and the verdict under `rateLimitTest`.
+- The JSON file contains the request name, method, URL, run settings, statistics, and every iteration. After a rate limit test, it also contains the test settings and the verdict under `rateLimitTest`, and each iteration has a `details` object with the response headers and the body preview. The values of headers that carry credentials, such as `Set-Cookie` and `Authorization`, are masked in the file, for example `sess***Only`. The body preview is written as received, so check it for tokens before you share the file.
 - The CSV file has one row per iteration, with the iteration number, elapsed time, status, status text, duration, size, success flag, and error, followed by one column per captured header.
 
 ## Benchmark from the command line

@@ -3,6 +3,7 @@ import { resolveDynamicVariable } from '../utils/dynamic-variables';
 import { hasHeader } from '../utils/headers';
 import { parseExpectedStatus, isStatusSpecError, pickHeaders, computeStatusBreakdown } from './benchmarkStatus';
 import type { StatusMatcher } from './benchmarkStatus';
+import { buildResponseDetails, DETAILS_MAX_REQUESTS } from './benchmarkDetails';
 import type {
   SavedRequest,
   EnvironmentsData,
@@ -17,6 +18,8 @@ interface IterationOptions {
   /** Decides success from the status; null uses the default rule (status below 400) */
   matcher: StatusMatcher | null;
   captureHeaders?: string[];
+  /** Keep all headers and a body preview on each iteration */
+  captureDetails?: boolean;
 }
 
 export class BenchmarkService {
@@ -41,6 +44,8 @@ export class BenchmarkService {
     const opts: IterationOptions = {
       matcher: isStatusSpecError(parsedStatus) ? null : parsedStatus,
       captureHeaders: config.captureHeaders,
+      // Details are kept only for small runs, whatever the caller asks for
+      captureDetails: config.captureDetails === true && config.iterations <= DETAILS_MAX_REQUESTS,
     };
 
     const intervalMs = config.intervalMs ?? 0;
@@ -229,6 +234,16 @@ export class BenchmarkService {
       const duration = Date.now() - startTime;
       const size = this.calculateSize(result.data);
       const captured = pickHeaders(result.headers, opts.captureHeaders);
+      // Built after the duration is taken, so it does not count toward the timing.
+      // A problem here must not turn a response into a failed iteration.
+      let details: BenchmarkIteration['details'];
+      if (opts.captureDetails) {
+        try {
+          details = buildResponseDetails(result.headers, result.data, size);
+        } catch {
+          details = undefined;
+        }
+      }
 
       return {
         iteration,
@@ -239,6 +254,7 @@ export class BenchmarkService {
         success: opts.matcher ? opts.matcher.matches(result.status) : result.status < 400,
         timestamp: startTime,
         ...(captured ? { headers: captured } : {}),
+        ...(details ? { details } : {}),
       };
     } catch (error: any) {
       // A request aborted by cancel() is not a failed iteration
@@ -355,6 +371,8 @@ export class BenchmarkService {
   }
 
   private calculateSize(data: any): number {
+    // Binary bodies arrive as a Buffer; stringifying one would count its JSON form
+    if (Buffer.isBuffer(data)) return data.length;
     if (typeof data === 'string') return Buffer.byteLength(data, 'utf8');
     return Buffer.byteLength(JSON.stringify(data || ''), 'utf8');
   }

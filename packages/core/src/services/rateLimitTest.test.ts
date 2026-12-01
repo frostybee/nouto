@@ -13,6 +13,7 @@ import {
   applyRateLimitExpectations,
   countRateLimitOutcomes,
   describeRateLimitTest,
+  rateLimitKeepsDetails,
 } from './rateLimitTest';
 import type { BenchmarkIteration, RateLimitTestConfig, RateLimitTestVerdict } from '../types';
 
@@ -78,7 +79,21 @@ describe('buildBurstConfig and buildRecoveryConfig', () => {
       intervalMs: 200,
       expectedStatus: '2xx, 429',
       captureHeaders: RATE_LIMIT_HEADERS,
+      captureDetails: true,
     });
+  });
+
+  it('keeps response details for a test of up to 200 requests, and not above', () => {
+    const atLimit = { ...test3, limit: 198, extraRequests: 2 };
+    const over = { ...test3, limit: 199, extraRequests: 2 };
+
+    expect(rateLimitKeepsDetails(atLimit)).toBe(true);
+    expect(buildBurstConfig(atLimit).captureDetails).toBe(true);
+    expect(buildRecoveryConfig(atLimit).captureDetails).toBe(true);
+
+    expect(rateLimitKeepsDetails(over)).toBe(false);
+    expect(buildBurstConfig(over)).not.toHaveProperty('captureDetails');
+    expect(buildRecoveryConfig(over)).not.toHaveProperty('captureDetails');
   });
 
   it('uses the configured limited status', () => {
@@ -414,6 +429,12 @@ describe('rateLimitExpectations', () => {
     const applied = applyRateLimitExpectations(test3, burst([200, 200, 200, 200, 429]));
     expect(applied.map((it) => it.success)).toEqual([true, true, true, false, true]);
     expect(applied[3].status).toBe(200);
+  });
+
+  it('applyRateLimitExpectations keeps the response details of each row', () => {
+    const details = { headers: { 'retry-after': '60' }, bodyKind: 'empty' as const };
+    const rows = burst([200, 200, 200, 200, 429]).map((it) => ({ ...it, details }));
+    expect(applyRateLimitExpectations(test3, rows).every((it) => it.details === details)).toBe(true);
   });
 });
 

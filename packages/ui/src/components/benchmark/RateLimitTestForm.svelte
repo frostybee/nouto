@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { validateRateLimitTest } from '@nouto/core';
+  import { validateRateLimitTest, rateLimitKeepsDetails, DETAILS_MAX_REQUESTS } from '@nouto/core';
   import type { RateLimitTestConfig } from '../../types';
   import InfoPopover from '../shared/InfoPopover.svelte';
 
@@ -156,6 +156,12 @@
     <span class="hint">Optional</span>
   </div>
 
+  {#if !error && !rateLimitKeepsDetails(config)}
+    <div class="form-note">
+      Response details (the headers and body of each response) are kept only for tests of up to {DETAILS_MAX_REQUESTS} requests.
+    </div>
+  {/if}
+
   {#if error}
     <div class="form-error" role="alert">{error}</div>
   {/if}
@@ -214,6 +220,11 @@
 
   .hint {
     font-size: 0.846rem;
+    color: var(--hf-descriptionForeground);
+  }
+
+  .form-note {
+    font-size: 0.923rem;
     color: var(--hf-descriptionForeground);
   }
 

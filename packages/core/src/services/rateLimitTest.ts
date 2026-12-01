@@ -1,5 +1,6 @@
 import { findHeaderKey } from '../utils/headers';
 import { elapsedMs } from './benchmarkStatus';
+import { DETAILS_MAX_REQUESTS } from './benchmarkDetails';
 import type {
   BenchmarkConfig,
   BenchmarkIteration,
@@ -65,6 +66,14 @@ export function validateRateLimitTest(test: RateLimitTestConfig): string | null 
   return null;
 }
 
+/**
+ * Whether the test is small enough to keep each response's headers and body preview,
+ * which the results show when a row is expanded.
+ */
+export function rateLimitKeepsDetails(test: Pick<RateLimitTestConfig, 'limit' | 'extraRequests'>): boolean {
+  return test.limit + test.extraRequests <= DETAILS_MAX_REQUESTS;
+}
+
 /** The benchmark run that sends `limit + extraRequests` requests. */
 export function buildBurstConfig(test: RateLimitTestConfig): BenchmarkConfig {
   return {
@@ -74,6 +83,7 @@ export function buildBurstConfig(test: RateLimitTestConfig): BenchmarkConfig {
     intervalMs: test.intervalMs,
     expectedStatus: `2xx, ${test.limitedStatus}`,
     captureHeaders: rateLimitCaptureHeaders(test),
+    ...(rateLimitKeepsDetails(test) ? { captureDetails: true } : {}),
   };
 }
 
@@ -84,6 +94,7 @@ export function buildRecoveryConfig(test: RateLimitTestConfig): BenchmarkConfig 
     concurrency: 1,
     delayBetweenMs: 0,
     captureHeaders: rateLimitCaptureHeaders(test),
+    ...(rateLimitKeepsDetails(test) ? { captureDetails: true } : {}),
   };
 }
 

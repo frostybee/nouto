@@ -1,8 +1,17 @@
 <script lang="ts">
   import { elapsedMs } from '@nouto/core';
   import type { BenchmarkIteration } from '../../types';
+  import BenchmarkResponseDetails from './BenchmarkResponseDetails.svelte';
 
-  let { iterations, captureHeaders = [], hideEmptyHeaders = false, separator, expected }: {
+  let {
+    iterations,
+    captureHeaders = [],
+    hideEmptyHeaders = false,
+    separator,
+    expected,
+    highlightHeaders = [],
+    expandedRows = $bindable(new Set<number>()),
+  }: {
     iterations: BenchmarkIteration[];
     captureHeaders?: string[];
     /** Leave out a captured header's column when no iteration has a value for it */
@@ -11,14 +20,47 @@
     separator?: { beforeIteration: number; label: string };
     /** What a rate limit test expected of each iteration, by position; adds an Expected column */
     expected?: string[];
+    /** Header names to emphasise in an expanded row's response details */
+    highlightHeaders?: string[];
+    /**
+     * Iteration numbers of the open rows. Several can be open, to compare responses.
+     * Bind it to keep rows open when the table is replaced, as happens when a run
+     * finishes and the results view takes over from the live view.
+     */
+    expandedRows?: Set<number>;
   } = $props();
+
+  // Rows can be expanded when the run kept response details (a rate limit test)
+  const expandable = $derived(iterations.some((iter) => iter.details !== undefined));
+
+  function toggle(iteration: number) {
+    const next = new Set(expandedRows);
+    if (!next.delete(iteration)) next.add(iteration);
+    expandedRows = next;
+  }
+
+  // A new run starts with no rows. Rows left open from the previous run would
+  // otherwise open again on the new run's requests.
+  $effect(() => {
+    if (iterations.length === 0 && expandedRows.size > 0) expandedRows = new Set();
+  });
+
+  function handleRowClick(e: MouseEvent, iter: BenchmarkIteration) {
+    if (!iter.details) return;
+    // The toggle button handles its own click
+    if ((e.target as HTMLElement).closest('button, a')) return;
+    // Dragging to select text in a row ends with a click, which is not a toggle
+    const selection = window.getSelection?.();
+    if (selection && !selection.isCollapsed) return;
+    toggle(iter.iteration);
+  }
 
   const headerColumns = $derived(
     hideEmptyHeaders
       ? captureHeaders.filter((name) => iterations.some((iter) => iter.headers?.[name] !== undefined))
       : captureHeaders,
   );
-  const columnCount = $derived(7 + headerColumns.length + (expected ? 1 : 0));
+  const columnCount = $derived(7 + headerColumns.length + (expected ? 1 : 0) + (expandable ? 1 : 0));
 
   // Send time of each request, as an offset from the first one
   const elapsed = $derived(elapsedMs(iterations));
@@ -26,10 +68,13 @@
 
 <div class="iteration-section">
   <h3>Iterations ({iterations.length})</h3>
-  <div class="table-container">
+  <div class="table-container" class:expandable>
     <table>
       <thead>
         <tr>
+          {#if expandable}
+            <th class="toggle-col"><span class="sr-only">Response details</span></th>
+          {/if}
           <th>#</th>
           <th>Elapsed</th>
           <th>Status</th>
@@ -52,7 +97,29 @@
               <td colspan={columnCount}>{separator.label}</td>
             </tr>
           {/if}
-          <tr class:failed={!iter.success}>
+          {@const isOpen = iter.details !== undefined && expandedRows.has(iter.iteration)}
+          <tr
+            class="data-row"
+            class:alt={i % 2 === 1}
+            class:failed={!iter.success}
+            class:clickable={iter.details !== undefined}
+            class:open={isOpen}
+            onclick={(e) => handleRowClick(e, iter)}
+          >
+            {#if expandable}
+              <td class="toggle-col">
+                {#if iter.details}
+                  <button
+                    type="button"
+                    class="toggle-btn"
+                    aria-expanded={isOpen}
+                    aria-controls="iteration-details-{iter.iteration}"
+                    aria-label="{isOpen ? 'Hide' : 'Show'} response details for request {iter.iteration}"
+                    onclick={() => toggle(iter.iteration)}
+                  ><span class="chevron" class:open={isOpen} aria-hidden="true"></span></button>
+                {/if}
+              </td>
+            {/if}
             <td class="num">{iter.iteration}</td>
             <td class="num">+{elapsed[i]}ms</td>
             <td>{iter.status || '-'}</td>
@@ -71,6 +138,13 @@
             </td>
             <td class="error">{iter.error || ''}</td>
           </tr>
+          {#if isOpen}
+            <tr class="detail-row" id="iteration-details-{iter.iteration}">
+              <td colspan={columnCount}>
+                <BenchmarkResponseDetails iteration={iter} highlight={highlightHeaders} />
+              </td>
+            </tr>
+          {/if}
         {/each}
       </tbody>
     </table>
@@ -97,6 +171,13 @@
     border-radius: 0.308rem;
   }
 
+  /* Expanded rows hold their own scrolling body preview. A height cap here would
+     nest that inside a second scroll area, so the page scrolls instead. Runs that
+     keep details have at most 200 rows. */
+  .table-container.expandable {
+    max-height: none;
+  }
+
   table {
     width: 100%;
     border-collapse: collapse;
@@ -119,12 +200,76 @@
     z-index: 1;
   }
 
-  tbody tr:nth-child(even) {
+  /* Striped by row index: detail and separator rows would shift an nth-child rule */
+  tr.data-row.alt {
     background: rgba(255, 255, 255, 0.04);
   }
 
-  tbody tr:hover {
+  tr.data-row:hover {
     background: var(--hf-list-hoverBackground);
+  }
+
+  tr.data-row.clickable {
+    cursor: pointer;
+  }
+
+  tr.data-row.open > td {
+    border-bottom-color: transparent;
+  }
+
+  .toggle-col {
+    width: 1.846rem;
+    padding-right: 0;
+  }
+
+  .toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.538rem;
+    height: 1.538rem;
+    padding: 0;
+    border: none;
+    border-radius: 0.231rem;
+    background: transparent;
+    color: var(--hf-foreground);
+    cursor: pointer;
+  }
+
+  .toggle-btn:hover {
+    background: var(--hf-list-hoverBackground);
+  }
+
+  .toggle-btn:focus-visible {
+    outline: 1px solid var(--hf-focusBorder, var(--hf-button-background));
+  }
+
+  /* A CSS chevron, so the webview needs no icon font */
+  .chevron {
+    width: 0.462rem;
+    height: 0.462rem;
+    border-right: 0.154rem solid currentColor;
+    border-bottom: 0.154rem solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 0.1s;
+  }
+
+  .chevron.open {
+    transform: rotate(45deg);
+  }
+
+  tr.detail-row > td {
+    padding: 0;
+    background: var(--hf-editorWidget-background, var(--hf-editor-background));
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .num {
