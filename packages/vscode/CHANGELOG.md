@@ -4,20 +4,19 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-01
+
 ### Added
 
-- Each field in the Benchmark and Rate limit test forms has an info button that explains what the field does. The rate limit test also has an **Extra headers** field for APIs that use other header names, such as `X-Rate-Limit-Remaining`.
-- The Benchmark panel has a **Rate limit test** mode. Enter the limit and the window, and the test sends more requests than the limit allows and reports a verdict: how many requests were accepted, when the first `429` arrived, whether `Retry-After` and `X-RateLimit-Remaining` are right, and, with **Check recovery**, whether the limit resets after the window. It also checks `X-RateLimit-Limit` and `X-RateLimit-Reset`, counts a 401 or 409 as let through by the limiter so `/login` and `/register` can be tested, and warns when a clock-aligned window restarts during the test. The results state the settings that were tested, mark each request against what the test expected of it, and suggest common causes when no request is limited. Click a row to see that response's headers and body.
+- The Benchmark panel has a **Rate limit test** mode. Enter the limit and the window, and the test sends more requests than the limit allows and reports a verdict: how many requests were accepted, when the first `429` arrived, whether `Retry-After` and `X-RateLimit-Remaining` are right, and, with **Check recovery**, whether the limit resets after the window. It also checks `X-RateLimit-Limit` and `X-RateLimit-Reset`, counts a 401 or 409 as let through by the limiter so `/login` and `/register` can be tested, and warns when a clock-aligned window restarts during the test. The results state the settings that were tested, mark each request against what the test expected of it, and suggest a cause for common failures, such as a limit that was already used up when the test started. Click a row to see that response's headers and body. Each field has an info button, and an **Extra headers** field covers APIs that use other header names, such as `X-Rate-Limit-Remaining`.
 - Benchmarks show one column per response header listed in **Capture headers**, such as `X-RateLimit-Remaining`, and an **Elapsed** column with the time each request was sent. Both are included in the CSV export.
 - Benchmark results show how many responses returned each status code and their mean response time. **Expected status** sets which statuses count as success, so a run that expects `429` responses can pass.
 
 ### Fixed
 
+- A request set to **Inherit** is sent with the auth of its folder or collection in benchmarks, the collection runner, gRPC calls, and GraphQL schema fetches. Before, these used the auth stored on the request itself. Variables in inherited auth are also resolved on Send: a folder or collection token such as `{{authToken}}` was sent as written. Benchmarks now send API Key auth too.
+- The collection runner sends the headers set on the collection and on the request's folders, and resolves folder variables for each request. A request set to **Own Only** no longer runs the collection and folder scripts.
 - The Benchmark tab title and header match the request tab the benchmark was opened from, instead of the name the request had when it was first saved. A benchmark also sends the request as last saved, not as it was when the panel opened.
-- Benchmarks send API Key auth, and the auth and headers a request inherits from its folder or collection.
-- The collection runner sends the auth and headers a request inherits from its folders and collection. Before, a request set to **Inherit** ran with the auth stored on the request itself. The runner also resolves folder variables for each request, and a request set to **Own Only** no longer runs the collection and folder scripts.
-- gRPC calls and GraphQL schema fetches use the auth a request inherits, and send none when the request is set to **No Auth**.
-- Variables in inherited auth are resolved when you send a request. Before, a folder or collection token such as `{{authToken}}` was sent as written.
 - **Delay between (ms)** applies between batches when **Concurrency** is above 1. Before, the field was hidden and the delay was ignored.
 
 ## [1.6.10] - 2026-11-26

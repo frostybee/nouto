@@ -8,6 +8,23 @@ Release history for the Nouto VS Code extension. The desktop app and the standal
 - [Desktop app changelog](https://github.com/frostybee/nouto/blob/main/packages/desktop/CHANGELOG.md)
 - [JSON Explorer extension changelog](https://github.com/frostybee/nouto/blob/main/packages/json-explorer-ext/CHANGELOG.md)
 
+## 1.7.0
+
+Released December 2026.
+
+### Added
+
+- The Benchmark panel has a **Rate limit test** mode. Enter the limit and the window, and the test sends more requests than the limit allows and reports a verdict: how many requests were accepted, when the first `429` arrived, whether `Retry-After` and `X-RateLimit-Remaining` are right, and, with **Check recovery**, whether the limit resets after the window. It also checks `X-RateLimit-Limit` and `X-RateLimit-Reset`, counts a 401 or 409 as let through by the limiter so `/login` and `/register` can be tested, and warns when a clock-aligned window restarts during the test. The results state the settings that were tested, mark each request against what the test expected of it, and suggest a cause for common failures, such as a limit that was already used up when the test started. Click a row to see that response's headers and body. Each field has an info button, and an **Extra headers** field covers APIs that use other header names, such as `X-Rate-Limit-Remaining`
+- Benchmarks show one column per response header listed in **Capture headers**, such as `X-RateLimit-Remaining`, and an **Elapsed** column with the time each request was sent. Both are included in the CSV export
+- Benchmark results show how many responses returned each status code and their mean response time. **Expected status** sets which statuses count as success, so a run that expects `429` responses can pass
+
+### Fixed
+
+- A request set to **Inherit** is sent with the auth of its folder or collection in benchmarks, the collection runner, gRPC calls, and GraphQL schema fetches. Before, these used the auth stored on the request itself. Variables in inherited auth are also resolved on Send: a folder or collection token such as `{{authToken}}` was sent as written. Benchmarks now send API Key auth too
+- The collection runner sends the headers set on the collection and on the request's folders, and resolves folder variables for each request. A request set to **Own Only** no longer runs the collection and folder scripts
+- The Benchmark tab title and header match the request tab the benchmark was opened from, instead of the name the request had when it was first saved. A benchmark also sends the request as last saved, not as it was when the panel opened
+- **Delay between (ms)** applies between batches when **Concurrency** is above 1. Before, the field was hidden and the delay was ignored
+
 ## 1.6.10
 
 Released November 2026.
