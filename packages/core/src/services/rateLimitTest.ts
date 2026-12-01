@@ -341,7 +341,10 @@ export function evaluateRateLimitTest(
       id: 'remaining',
       label: 'X-RateLimit-Remaining counts down to 0',
       state: 'skipped',
-      detail: 'The accepted responses have no X-RateLimit-Remaining header',
+      detail:
+        acceptedBeforeLimit.length === 0
+          ? 'No request was accepted, so there is no countdown to check'
+          : 'The accepted responses have no X-RateLimit-Remaining header',
     });
   } else if (missingRemaining.length > 0) {
     // The count can't be followed through requests that don't report it
@@ -498,15 +501,29 @@ export function evaluateRateLimitTest(
   const mismatchedLimit = limitValues.find((entry) => Number(entry.value.trim()) !== test.limit);
   const reportedLimit = mismatchedLimit && !(acceptedPass && limitedPass) ? mismatchedLimit.value.trim() : undefined;
   const clientErrors = [...new Set(burst.filter((it) => it.status >= 400 && isAccepted(it, test)).map((it) => it.status))];
+  const limitHint =
+    `The API reports a limit of ${reportedLimit} in X-RateLimit-Limit, not ${test.limit}. Check the Limit you entered, ` +
+    'or that the request is counted under the limit you mean to test, such as the one for its role.';
   let hint: string | undefined;
   if (restart) {
     hint =
       'The rate limit window restarted while the test was running, so the requests were counted in two windows ' +
       'and the result is not reliable. This happens when a test starts near the end of a window. Run the test again.';
-  } else if (reportedLimit !== undefined) {
+  } else if (firstLimitedIndex === 0) {
+    // The limit was used up before the test began, so the test says nothing about the limiter yet.
+    // This comes before the limit mismatch: fixing the Limit alone would fail again.
+    const retrySeconds = numericHeader(burst[0], 'Retry-After');
+    const wait =
+      retrySeconds !== undefined && retrySeconds > 0
+        ? `Wait ${plural(Math.ceil(retrySeconds), 'second')} (the Retry-After value) for the window to reset`
+        : 'Wait for the window to reset';
     hint =
-      `The API reports a limit of ${reportedLimit} in X-RateLimit-Limit, not ${test.limit}. Check the Limit you entered, ` +
-      'or that the request is counted under the limit you mean to test, such as the one for its role.';
+      'The first request was already limited, so the limit was used up before the test started. ' +
+      'Requests sent earlier in the same window count too, including a previous run of this test. ' +
+      `${wait} and run the test again before concluding that the limit is wrong.`;
+    if (reportedLimit !== undefined) hint += ` ${limitHint}`;
+  } else if (reportedLimit !== undefined) {
+    hint = limitHint;
   } else if (firstLimitedIndex === -1 && !unexpected && clientErrors.length > 0 && acceptedCount === burst.length && burst.every((it) => it.status >= 400)) {
     hint =
       `No request was limited, and every response was a ${clientErrors.join(' or ')}. The requests may be rejected ` +

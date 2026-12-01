@@ -104,6 +104,7 @@ When the test ends, the **Rate limit verdict** section shows **PASS** or **FAIL*
 For some common results, a hint follows the settings:
 
 - When the window restarted during the test, the hint says the result isn't reliable and to run the test again.
+- When the first request is already limited, the hint says that the limit was used up before the test started, and how long to wait before you run the test again. The wait is the `Retry-After` value when the API sends one. If `X-RateLimit-Limit` also disagrees with the limit you entered, the same hint states the reported limit.
 - When the test fails and `X-RateLimit-Limit` reports a different limit from the one you entered, the hint states the reported limit.
 - When no request was limited and every response was an error such as 401, the hint suggests that the requests are rejected before they reach the limiter, for example by an expired token.
 - When no request was limited, the hint lists the usual causes: the real limit is higher than the one you entered, the limiter isn't enabled on the route, or it counts requests per API key or user and the request doesn't send one.

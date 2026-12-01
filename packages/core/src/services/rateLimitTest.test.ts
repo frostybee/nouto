@@ -585,6 +585,41 @@ describe('hints', () => {
     expect(evaluateRateLimitTest(test3, burst([429, 429, 429, 429, 429])).hint).toContain('run the test again');
   });
 
+  it('says the limit was used up before the test when the first request is limited', () => {
+    const verdict = evaluateRateLimitTest(
+      test3,
+      burst([429, 429, 429, 429, 429], () => ({ 'Retry-After': '8', 'X-RateLimit-Remaining': '0' })),
+    );
+    expect(verdict.hint).toBe(
+      'The first request was already limited, so the limit was used up before the test started. ' +
+        'Requests sent earlier in the same window count too, including a previous run of this test. ' +
+        'Wait 8 seconds (the Retry-After value) for the window to reset and run the test again ' +
+        'before concluding that the limit is wrong.',
+    );
+    // No accepted response exists, so the header is not what is missing
+    expect(check(verdict, 'remaining')).toMatchObject({
+      state: 'skipped',
+      detail: 'No request was accepted, so there is no countdown to check',
+    });
+  });
+
+  it('reports a used-up window and a wrong limit together', () => {
+    // A /login route limited to 5, tested with a limit of 12 right after another run
+    const verdict = evaluateRateLimitTest(
+      { ...test3, limit: 12 },
+      burst(Array(14).fill(429), () => ({ 'Retry-After': '8', 'X-RateLimit-Limit': '5', 'X-RateLimit-Remaining': '0' })),
+    );
+    expect(verdict.passed).toBe(false);
+    expect(verdict.hint).toContain('The first request was already limited');
+    expect(verdict.hint).toContain('Wait 8 seconds');
+    expect(verdict.hint).toContain('The API reports a limit of 5 in X-RateLimit-Limit, not 12.');
+  });
+
+  it('gives the wait without a number when Retry-After is missing', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([429, 429, 429, 429, 429]));
+    expect(verdict.hint).toContain('Wait for the window to reset and run the test again');
+  });
+
   it('gives no hint for a passing test, a limit that is too high, or an error', () => {
     expect(evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429]))).not.toHaveProperty('hint');
     expect(evaluateRateLimitTest(test3, burst([200, 200, 200, 200, 429]))).not.toHaveProperty('hint');
