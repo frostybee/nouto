@@ -207,6 +207,8 @@ describe('evaluateRateLimitTest', () => {
       'limited:pass',
       'retryAfter:pass',
       'remaining:pass',
+      'limitHeader:skipped',
+      'reset:skipped',
       'window:pass',
       'recovery:skipped',
     ]);
@@ -372,6 +374,174 @@ describe('evaluateRateLimitTest', () => {
       expect(check(verdict, 'recovery').detail).toBe('Not run, because no request was limited');
       expect(verdict.passed).toBe(false);
     });
+  });
+});
+
+describe('responses the limiter lets through', () => {
+  it('counts a 401 or 409 as accepted, so /login and /register can be tested', () => {
+    // Repeated registration: the first succeeds, the rest are duplicates, then the limit applies
+    const verdict = evaluateRateLimitTest(test3, burst([201, 409, 409, 429, 429]));
+    expect(verdict.passed).toBe(true);
+    expect(check(verdict, 'accepted')).toMatchObject({
+      state: 'pass',
+      detail:
+        '3 requests accepted, then request 4 returned 429. Responses with status 409 count as accepted: the limiter let them through',
+    });
+  });
+
+  it('still treats a server error or no response as neither accepted nor limited', () => {
+    expect(check(evaluateRateLimitTest(test3, burst([200, 500, 200, 429, 429])), 'accepted').state).toBe('fail');
+    expect(check(evaluateRateLimitTest(test3, burst([200, 0, 200, 429, 429])), 'accepted').state).toBe('fail');
+  });
+
+  it('marks a 401 before the limit as meeting the expectation, and counts it as accepted', () => {
+    const rows = burst([401, 401, 401, 429, 429]);
+    expect(rateLimitExpectations(test3, rows).map((e) => e.met)).toEqual([true, true, true, true, true]);
+    expect(countRateLimitOutcomes(test3, rows)).toEqual({ accepted: 3, limited: 2, other: 0 });
+  });
+
+  it('points at the token when every response is a 401 and nothing is limited', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([401, 401, 401, 401, 401]));
+    expect(verdict.passed).toBe(false);
+    expect(verdict.hint).toBe(
+      'No request was limited, and every response was a 401. The requests may be rejected before they reach ' +
+        'the limiter, for example by an expired or missing token. Send the request once and check its response.',
+    );
+  });
+});
+
+describe('window restart during the test', () => {
+  // A fixed window aligned to the clock: the test starts with one request left in the old window
+  const straddling = (extra: (i: number) => Record<string, string> = () => ({})) =>
+    burst([200, 200, 200, 200, 429], (i) => ({
+      'X-RateLimit-Remaining': ['0', '2', '1', '0', '0'][i],
+      ...extra(i),
+    }));
+
+  it('warns and explains when the remaining count goes back up', () => {
+    const verdict = evaluateRateLimitTest(test3, straddling());
+    expect(check(verdict, 'window')).toMatchObject({
+      state: 'warn',
+      detail:
+        'The window restarted between request 1 and request 2 (X-RateLimit-Remaining went from 0 to 2), ' +
+        'so the requests were counted in two windows. Run the test again',
+    });
+    expect(verdict.hint).toContain('The rate limit window restarted while the test was running');
+    expect(verdict.passed).toBe(false);
+  });
+
+  it('detects it from X-RateLimit-Reset when there is no remaining header', () => {
+    const rows = burst([200, 200, 200, 200, 429], (i) => ({ 'X-RateLimit-Reset': i === 0 ? '1762700400' : '1762700460' }));
+    expect(check(evaluateRateLimitTest(test3, rows), 'window').detail).toContain(
+      'between request 1 and request 2 (X-RateLimit-Reset moved from 1762700400 to 1762700460)',
+    );
+  });
+
+  it('does not mistake a reset that creeps forward, as a sliding window does, for a restart', () => {
+    const rows = burst([200, 200, 200, 429, 429], (i) => ({ 'X-RateLimit-Reset': String(1762700460 + i) }));
+    expect(check(evaluateRateLimitTest(test3, rows), 'window').state).toBe('pass');
+  });
+
+  it('does not report a restart for a normal countdown', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429], limiterHeaders(3)));
+    expect(check(verdict, 'window').state).toBe('pass');
+    expect(verdict).not.toHaveProperty('hint');
+  });
+});
+
+describe('X-RateLimit-Limit and X-RateLimit-Reset checks', () => {
+  // Responses arrive 10ms after they start; the first starts at 1000ms
+  const resetAt = (secondsAfterStart: number) => String(1_800_000_000 + secondsAfterStart);
+  const at = (rows: BenchmarkIteration[]) => rows.map((it, i) => ({ ...it, timestamp: 1_800_000_000_000 + i * 100 }));
+
+  it('passes when the limit header matches the tested limit', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429], () => ({ 'X-RateLimit-Limit': '3' })));
+    expect(check(verdict, 'limitHeader')).toMatchObject({ label: 'X-RateLimit-Limit is 3', state: 'pass' });
+  });
+
+  it('fails, without changing the verdict, when the limit header differs', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429], () => ({ 'X-RateLimit-Limit': '60' })));
+    expect(check(verdict, 'limitHeader')).toMatchObject({
+      state: 'fail',
+      detail:
+        'Request 1 reports a limit of 60, but the test expects 3. The request may be counted under a different limit, such as the one for another role',
+    });
+    expect(verdict.passed).toBe(true);
+  });
+
+  it('hints at the reported limit when the test fails and the header disagrees', () => {
+    // The API limits at 3 and says so; the test was run with a limit of 5
+    const verdict = evaluateRateLimitTest(
+      { ...test3, limit: 5 },
+      burst([200, 200, 200, 429, 429, 429, 429], () => ({ 'X-RateLimit-Limit': '3' })),
+    );
+    expect(verdict.passed).toBe(false);
+    expect(verdict.hint).toBe(
+      'The API reports a limit of 3 in X-RateLimit-Limit, not 5. Check the Limit you entered, or that the ' +
+        'request is counted under the limit you mean to test, such as the one for its role.',
+    );
+  });
+
+  it('gives no such hint when the test passes despite a wrong limit header', () => {
+    const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429], () => ({ 'X-RateLimit-Limit': '60' })));
+    expect(verdict).not.toHaveProperty('hint');
+  });
+
+  it('passes when the reset time is inside the window and matches Retry-After', () => {
+    const rows = at(burst([200, 200, 200, 429, 429], (_i, status) => ({
+      'X-RateLimit-Reset': resetAt(42),
+      ...(status === 429 ? { 'Retry-After': '42' } : {}),
+    })));
+    expect(check(evaluateRateLimitTest(test3, rows), 'reset')).toMatchObject({
+      state: 'pass',
+      detail: `X-RateLimit-Reset: ${resetAt(42)}`,
+    });
+  });
+
+  it('warns when the reset time is in the past', () => {
+    const rows = at(burst([200, 200, 200, 429, 429], () => ({ 'X-RateLimit-Reset': resetAt(-30) })));
+    expect(check(evaluateRateLimitTest(test3, rows), 'reset')).toMatchObject({ state: 'warn' });
+    expect(check(evaluateRateLimitTest(test3, rows), 'reset').detail).toContain('is in the past');
+  });
+
+  it('warns when the reset time is further away than one window', () => {
+    const rows = at(burst([200, 200, 200, 429, 429], () => ({ 'X-RateLimit-Reset': resetAt(600) })));
+    expect(check(evaluateRateLimitTest(test3, rows), 'reset').detail).toContain('is 600s away, longer than the 60s window');
+  });
+
+  it('warns when the reset time and Retry-After disagree', () => {
+    const rows = at(burst([200, 200, 200, 429, 429], (_i, status) => ({
+      'X-RateLimit-Reset': resetAt(42),
+      ...(status === 429 ? { 'Retry-After': '10' } : {}),
+    })));
+    const detail = check(evaluateRateLimitTest(test3, rows), 'reset').detail;
+    expect(detail).toContain('Request 4: X-RateLimit-Reset is 42s away, but Retry-After says 10s');
+    expect(detail).toContain("compares the server's time with this computer's clock");
+  });
+
+  it('accepts a reset given as seconds from now', () => {
+    const rows = at(burst([200, 200, 200, 429, 429], (_i, status) => ({
+      'X-RateLimit-Reset': '42',
+      ...(status === 429 ? { 'Retry-After': '42' } : {}),
+    })));
+    expect(check(evaluateRateLimitTest(test3, rows), 'reset').state).toBe('pass');
+  });
+
+  it('allows a few seconds of clock difference', () => {
+    const rows = at(burst([200, 200, 200, 429, 429], (_i, status) => ({
+      'X-RateLimit-Reset': resetAt(44),
+      ...(status === 429 ? { 'Retry-After': '42' } : {}),
+    })));
+    expect(check(evaluateRateLimitTest(test3, rows), 'reset').state).toBe('pass');
+  });
+
+  it('skips both checks when the headers are absent, and the reset check when it is not a number', () => {
+    const none = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429]));
+    expect(check(none, 'limitHeader').state).toBe('skipped');
+    expect(check(none, 'reset').detail).toBe('The responses have no X-RateLimit-Reset header');
+
+    const text = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429], () => ({ 'X-RateLimit-Reset': 'soon' })));
+    expect(check(text, 'reset')).toMatchObject({ state: 'skipped', detail: 'X-RateLimit-Reset is not a number' });
   });
 });
 

@@ -126,17 +126,21 @@ The command prints the verdict and one line per check:
         Retry-After: 60
   PASS  X-RateLimit-Remaining counts down to 0
         Values on accepted requests: 2, 1, 0
+  PASS  X-RateLimit-Limit is 3
+        Every response reports a limit of 3
+  PASS  X-RateLimit-Reset is within the window and agrees with Retry-After
+        X-RateLimit-Reset: 1796096072
   PASS  All requests sent within one window
         Sent over 0.01s, inside the 60s window
   SKIP  The limit resets after the wait
         Check recovery is off
 ```
 
-The verdict is `PASS` when exactly `--rate-limit` requests are accepted, every later request returns the limited status, and the recovery request is accepted if `--check-recovery` is set. The `Retry-After`, `X-RateLimit-Remaining`, and window checks are reported but don't change the verdict. A `WARN` on the window check means sending took as long as the window, so the limit may have reset during the test: pass `--interval` to send the requests without waiting for responses. [Read the verdict](/features/benchmarking#read-the-verdict) describes each check.
+The verdict is `PASS` when exactly `--rate-limit` requests are accepted, every later request returns the limited status, and the recovery request is accepted if `--check-recovery` is set. A request counts as accepted when its status is below 500 and isn't the limited status, so a 401 from `/login` counts. The `Retry-After`, `X-RateLimit-Remaining`, `X-RateLimit-Limit`, `X-RateLimit-Reset`, and window checks are reported but don't change the verdict. A `WARN` on the window check means sending took as long as the window, so the limit may have reset during the test: pass `--interval` to send the requests without waiting for responses. [Read the verdict](/features/benchmarking#read-the-verdict) describes each check.
 
 With `--check-recovery`, the command waits for the `Retry-After` value of the last limited response plus one second, or one full window plus one second when the API doesn't send the header. A 60-second window makes the command run for about a minute.
 
-When no request was limited, or when fewer requests were accepted than the limit, the command prints a `Hint:` line after the checks with the usual causes.
+For some common results, such as no request being limited or the window restarting during the test, the command prints a `Hint:` line after the checks. [Read the verdict](/features/benchmarking#read-the-verdict) lists them.
 
 With `--reporter json`, the output is the benchmark result of the requests, with the recovery request appended to `iterations` and a `rateLimitTest` object that holds the settings (`config`), the `verdict`, and `waitedMs` when the command waited. In `iterations`, `success` is `true` when the request did what the test expected: accepted for the first `--rate-limit` requests and the recovery request, limited for the rest. The verdict's `hint` field holds the hint, when there is one.
 

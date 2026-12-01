@@ -684,7 +684,7 @@ export interface RateLimitTestConfig {
 export type RateLimitCheckState = 'pass' | 'fail' | 'warn' | 'skipped';
 
 export interface RateLimitCheck {
-  id: 'accepted' | 'limited' | 'retryAfter' | 'remaining' | 'window' | 'recovery';
+  id: 'accepted' | 'limited' | 'retryAfter' | 'remaining' | 'limitHeader' | 'reset' | 'window' | 'recovery';
   label: string;
   state: RateLimitCheckState;
   detail: string;

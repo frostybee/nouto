@@ -101,8 +101,11 @@ With **Interval (ms)** at `0`, each request waits for the previous response, so 
 
 When the test ends, the **Rate limit verdict** section shows **PASS** or **FAIL** and a one-line summary such as `3 requests accepted, first 429 at request 4 (+310ms), Retry-After: 60`. A **Tested** line under the summary repeats the settings the test ran with, so a screenshot of the results states what was tested.
 
-For two common results, a hint follows the settings:
+For some common results, a hint follows the settings:
 
+- When the window restarted during the test, the hint says the result isn't reliable and to run the test again.
+- When the test fails and `X-RateLimit-Limit` reports a different limit from the one you entered, the hint states the reported limit.
+- When no request was limited and every response was an error such as 401, the hint suggests that the requests are rejected before they reach the limiter, for example by an expired token.
 - When no request was limited, the hint lists the usual causes: the real limit is higher than the one you entered, the limiter isn't enabled on the route, or it counts requests per API key or user and the request doesn't send one.
 - When fewer requests were accepted than the limit, the hint reminds you that earlier requests in the same window count too, including a previous run of the test. Wait for the window to reset and run the test again.
 
@@ -110,14 +113,20 @@ The verdict has these checks:
 
 | Check | Passes when | Counts toward the verdict |
 |-------|-------------|---------------------------|
-| Exactly *N* requests accepted before the first 429 | The first **Limit** requests return a status below 400, and the next request returns the limited status | Yes |
+| Exactly *N* requests accepted before the first 429 | The first **Limit** requests are accepted, and the next request returns the limited status | Yes |
 | Every later request returns 429 | No request is accepted after the first limited response | Yes |
 | Retry-After on limited responses | Every limited response has a `Retry-After` header. A missing header is a warning, because the header is optional. | No |
 | X-RateLimit-Remaining counts down to 0 | The header's value falls with each accepted request and is `0` on the last one. The check also reads a header spelled `X-Rate-Limit-Remaining` or `RateLimit-Remaining`, if you list it in **Extra headers**. Skipped when the responses have none of these headers. | No |
-| All requests sent within one window | The time from the first request to the last is shorter than **Window (s)**. Otherwise it's a warning: the limit may have reset during the test, so the other checks aren't reliable. | No |
+| X-RateLimit-Limit is *N* | Every response that has the header reports the limit you entered. Skipped when the responses don't have the header. | No |
+| X-RateLimit-Reset is within the window and agrees with Retry-After | The reset time is not in the past, is no further away than one window, and matches `Retry-After` on limited responses within a few seconds. The header can be a Unix timestamp or a number of seconds. A mismatch is a warning, because the comparison uses your computer's clock. Skipped when the responses don't have the header. | No |
+| All requests sent within one window | The time from the first request to the last is shorter than **Window (s)**, and the window didn't restart during the test. Otherwise it's a warning: the limit reset during the test, so the other checks aren't reliable. | No |
 | The limit resets after the wait | The request sent after the wait is accepted. Skipped when **Check recovery** is off. | Yes, when it runs |
 
 Each check shows what the test observed, for example `4 requests accepted before the first 429, expected 3`.
+
+A request is **accepted** when the rate limit let it through: the response has any status below 500 other than the limited status. A 401 or a 409 counts as accepted, because the limiter counted that request like any other. This lets you test routes such as `/login` and `/register`, where repeated requests are rejected for their own reasons. A 5xx response, or no response, counts as neither accepted nor limited and fails the first check.
+
+A fixed window that follows the clock, for example one that restarts at the start of every minute, can restart while the test runs. The test detects this when `X-RateLimit-Remaining` goes back up or `X-RateLimit-Reset` jumps ahead between two requests. The window check then shows a warning that names the two requests, and the result isn't reliable. Run the test again.
 
 Below the verdict, the **Statistics** section shows **Accepted** and **Limited** counts in place of **Success** and **Failed**.
 

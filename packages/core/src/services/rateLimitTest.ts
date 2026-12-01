@@ -120,9 +120,61 @@ function findRemainingHeader(iterations: BenchmarkIteration[]): string | undefin
   return undefined;
 }
 
-/** A response that was neither limited nor an error. */
+/**
+ * A response the limiter let through: any status other than the limited one, below 500.
+ * A 401 or a 409 counts, because the limiter counted that request like any other. This is
+ * what makes routes such as /login and /register testable, where repeated requests are
+ * rejected for their own reasons. A server error or no response says nothing about the limiter.
+ */
 function isAccepted(iteration: BenchmarkIteration, test: RateLimitTestConfig): boolean {
-  return iteration.status > 0 && iteration.status < 400 && iteration.status !== test.limitedStatus;
+  return iteration.status > 0 && iteration.status < 500 && iteration.status !== test.limitedStatus;
+}
+
+/** Seconds of tolerance when comparing times reported by the server with the client's clock */
+const CLOCK_TOLERANCE_SECONDS = 3;
+
+/** A header value as a number, or undefined when the header is absent or not numeric */
+function numericHeader(iteration: BenchmarkIteration, name: string): number | undefined {
+  const value = header(iteration, name);
+  if (value === undefined || value.trim() === '' || !Number.isFinite(Number(value))) return undefined;
+  return Number(value);
+}
+
+/** A reset value this large is a Unix timestamp; a small one is a number of seconds from now */
+const isEpochSeconds = (value: number) => value > 1_000_000_000;
+
+/**
+ * Find where the rate limit window restarted during the burst: the remaining count
+ * went up from one request to the next, or the reset time jumped ahead by about a window.
+ * A fixed window aligned to the clock restarts on its own schedule, so a test that
+ * starts near the end of a window is counted in two.
+ */
+function findWindowRestart(
+  test: RateLimitTestConfig,
+  burst: BenchmarkIteration[],
+  remainingHeader: string,
+): { before: BenchmarkIteration; after: BenchmarkIteration; reason: string } | undefined {
+  for (let i = 1; i < burst.length; i++) {
+    const before = burst[i - 1];
+    const after = burst[i];
+    const remainingBefore = numericHeader(before, remainingHeader);
+    const remainingAfter = numericHeader(after, remainingHeader);
+    if (remainingBefore !== undefined && remainingAfter !== undefined && remainingAfter > remainingBefore) {
+      return { before, after, reason: `${remainingHeader} went from ${remainingBefore} to ${remainingAfter}` };
+    }
+    const resetBefore = numericHeader(before, 'X-RateLimit-Reset');
+    const resetAfter = numericHeader(after, 'X-RateLimit-Reset');
+    if (
+      resetBefore !== undefined &&
+      resetAfter !== undefined &&
+      isEpochSeconds(resetBefore) &&
+      isEpochSeconds(resetAfter) &&
+      resetAfter - resetBefore >= test.windowSeconds / 2
+    ) {
+      return { before, after, reason: `X-RateLimit-Reset moved from ${resetBefore} to ${resetAfter}` };
+    }
+  }
+  return undefined;
 }
 
 function isLimited(iteration: BenchmarkIteration, test: RateLimitTestConfig): boolean {
@@ -225,6 +277,11 @@ export function evaluateRateLimitTest(
     acceptedPass = true;
     acceptedDetail = `${plural(acceptedCount, 'request')} accepted, then request ${burst[firstLimitedIndex].iteration} returned ${limitedStatus}`;
   }
+  // A 4xx that is not the limited status passed the limiter. Say so, because the row shows an error status.
+  const passedThrough = [...new Set(beforeLimit.filter((it) => it.status >= 400 && isAccepted(it, test)).map((it) => it.status))];
+  if (passedThrough.length > 0 && !unexpected) {
+    acceptedDetail += `. Responses with status ${passedThrough.join(', ')} count as accepted: the limiter let them through`;
+  }
   checks.push({
     id: 'accepted',
     label: `Exactly ${plural(test.limit, 'request')} accepted before the first ${limitedStatus}`,
@@ -300,22 +357,97 @@ export function evaluateRateLimitTest(
     });
   }
 
-  // 5. The requests were all sent inside one window. With no interval, each request
-  // waits for the previous response, so slow responses can stretch the test past the
-  // window. The limit may then reset mid-test, and the checks above can't be trusted.
+  // 5. X-RateLimit-Limit states the limit being tested. A different value usually means
+  // the request hit another limit than intended, such as the one for another role.
+  const limitValues = burst
+    .map((it) => ({ it, value: header(it, 'X-RateLimit-Limit') }))
+    .filter((entry): entry is { it: BenchmarkIteration; value: string } => entry.value !== undefined);
+  if (limitValues.length === 0) {
+    checks.push({
+      id: 'limitHeader',
+      label: `X-RateLimit-Limit is ${test.limit}`,
+      state: 'skipped',
+      detail: 'The responses have no X-RateLimit-Limit header',
+    });
+  } else {
+    const wrong = limitValues.find((entry) => Number(entry.value.trim()) !== test.limit);
+    checks.push({
+      id: 'limitHeader',
+      label: `X-RateLimit-Limit is ${test.limit}`,
+      state: wrong ? 'fail' : 'pass',
+      detail: wrong
+        ? `Request ${wrong.it.iteration} reports a limit of ${wrong.value}, but the test expects ${test.limit}. The request may be counted under a different limit, such as the one for another role`
+        : `Every response reports a limit of ${test.limit}`,
+    });
+  }
+
+  // 6. X-RateLimit-Reset points inside the current window and agrees with Retry-After.
+  // The comparison uses the client's clock, so a mismatch is a warning, not a failure.
+  const withReset = burst
+    .map((it) => ({ it, reset: numericHeader(it, 'X-RateLimit-Reset') }))
+    .filter((entry): entry is { it: BenchmarkIteration; reset: number } => entry.reset !== undefined);
+  if (withReset.length === 0) {
+    checks.push({
+      id: 'reset',
+      label: 'X-RateLimit-Reset is within the window and agrees with Retry-After',
+      state: 'skipped',
+      detail: burst.some((it) => header(it, 'X-RateLimit-Reset') !== undefined)
+        ? 'X-RateLimit-Reset is not a number'
+        : 'The responses have no X-RateLimit-Reset header',
+    });
+  } else {
+    let problem: string | undefined;
+    for (const { it, reset } of withReset) {
+      const receivedAtSeconds = (it.timestamp + it.duration) / 1000;
+      const secondsLeft = isEpochSeconds(reset) ? reset - receivedAtSeconds : reset;
+      if (secondsLeft < -CLOCK_TOLERANCE_SECONDS) {
+        problem = `Request ${it.iteration}: X-RateLimit-Reset (${reset}) is in the past`;
+        break;
+      }
+      if (secondsLeft > test.windowSeconds + CLOCK_TOLERANCE_SECONDS) {
+        problem = `Request ${it.iteration}: X-RateLimit-Reset (${reset}) is ${Math.round(secondsLeft)}s away, longer than the ${test.windowSeconds}s window`;
+        break;
+      }
+      const retryAfter = isLimited(it, test) ? numericHeader(it, 'Retry-After') : undefined;
+      if (retryAfter !== undefined && Math.abs(secondsLeft - retryAfter) > CLOCK_TOLERANCE_SECONDS) {
+        problem = `Request ${it.iteration}: X-RateLimit-Reset is ${Math.round(secondsLeft)}s away, but Retry-After says ${retryAfter}s`;
+        break;
+      }
+    }
+    checks.push({
+      id: 'reset',
+      label: 'X-RateLimit-Reset is within the window and agrees with Retry-After',
+      state: problem ? 'warn' : 'pass',
+      detail: problem
+        ? `${problem}. This compares the server's time with this computer's clock`
+        : `X-RateLimit-Reset: ${header(withReset[withReset.length - 1].it, 'X-RateLimit-Reset')}`,
+    });
+  }
+
+  // 7. The requests were all counted in one window. Two things break that: sending took
+  // as long as the window (slow responses with no interval), or the server's window
+  // restarted on its own schedule while the test ran. Either way the limit reset
+  // mid-test, and the checks above can't be trusted.
   const sendSpanMs = elapsed.length > 0 ? Math.max(...elapsed) : 0;
   const windowMs = test.windowSeconds * 1000;
   const insideWindow = sendSpanMs < windowMs;
+  const restart = findWindowRestart(test, burst, remainingHeader);
+  let windowDetail: string;
+  if (restart) {
+    windowDetail = `The window restarted between request ${restart.before.iteration} and request ${restart.after.iteration} (${restart.reason}), so the requests were counted in two windows. Run the test again`;
+  } else if (!insideWindow) {
+    windowDetail = `Sending took ${formatSeconds(sendSpanMs)}, not shorter than the ${test.windowSeconds}s window, so the limit may have reset during the test. Set an interval so requests are sent without waiting for responses, or test a longer window`;
+  } else {
+    windowDetail = `Sent over ${formatSeconds(sendSpanMs)}, inside the ${test.windowSeconds}s window`;
+  }
   checks.push({
     id: 'window',
     label: 'All requests sent within one window',
-    state: insideWindow ? 'pass' : 'warn',
-    detail: insideWindow
-      ? `Sent over ${formatSeconds(sendSpanMs)}, inside the ${test.windowSeconds}s window`
-      : `Sending took ${formatSeconds(sendSpanMs)}, not shorter than the ${test.windowSeconds}s window, so the limit may have reset during the test. Set an interval so requests are sent without waiting for responses, or test a longer window`,
+    state: insideWindow && !restart ? 'pass' : 'warn',
+    detail: windowDetail,
   });
 
-  // 6. Recovery: the request sent after the wait is accepted
+  // 8. Recovery: the request sent after the wait is accepted
   const recovery = options.recoveryIteration;
   const recoveryLabel = 'The limit resets after the wait';
   let recoveryFailed = false;
@@ -346,9 +478,24 @@ export function evaluateRateLimitTest(
     if (firstRetryAfter !== undefined) summary += `, Retry-After: ${firstRetryAfter}`;
   }
 
-  // A hint for the two results that most often have a cause outside the limiter's logic
+  // A hint for the results that most often have a cause outside the limiter's logic
+  const mismatchedLimit = limitValues.find((entry) => Number(entry.value.trim()) !== test.limit);
+  const reportedLimit = mismatchedLimit && !(acceptedPass && limitedPass) ? mismatchedLimit.value.trim() : undefined;
+  const clientErrors = [...new Set(burst.filter((it) => it.status >= 400 && isAccepted(it, test)).map((it) => it.status))];
   let hint: string | undefined;
-  if (firstLimitedIndex === -1 && !unexpected) {
+  if (restart) {
+    hint =
+      'The rate limit window restarted while the test was running, so the requests were counted in two windows ' +
+      'and the result is not reliable. This happens when a test starts near the end of a window. Run the test again.';
+  } else if (reportedLimit !== undefined) {
+    hint =
+      `The API reports a limit of ${reportedLimit} in X-RateLimit-Limit, not ${test.limit}. Check the Limit you entered, ` +
+      'or that the request is counted under the limit you mean to test, such as the one for its role.';
+  } else if (firstLimitedIndex === -1 && !unexpected && clientErrors.length > 0 && acceptedCount === burst.length && burst.every((it) => it.status >= 400)) {
+    hint =
+      `No request was limited, and every response was a ${clientErrors.join(' or ')}. The requests may be rejected ` +
+      'before they reach the limiter, for example by an expired or missing token. Send the request once and check its response.';
+  } else if (firstLimitedIndex === -1 && !unexpected) {
     hint =
       `No request was limited. Common causes: the real limit is higher than ${test.limit}, ` +
       'the limiter is not enabled on this route, or it counts requests per API key or user ' +

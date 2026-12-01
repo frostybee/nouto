@@ -45,7 +45,8 @@
   const expectationsInfo = $derived(
     'Each row is one request. Expected shows what a correct rate limit does with that request: ' +
       'it accepts the first requests, up to the limit, rejects the rest with the limited status, ' +
-      'and accepts the request sent after the wait. Result shows "As expected" when the response ' +
+      'and accepts the request sent after the wait. Accepted means the rate limit let the request through, ' +
+      'so a response such as 401 or 409 counts as accepted. Result shows "As expected" when the response ' +
       'matched and "Unexpected" when it did not. A request can return 200 and still be Unexpected, ' +
       'because it should have been rejected.' +
       (expandable ? ' Click a row to see the headers and body of its response.' : ''),
