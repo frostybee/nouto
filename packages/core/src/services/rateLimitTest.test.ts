@@ -277,7 +277,32 @@ describe('evaluateRateLimitTest', () => {
 
   it('skips the remaining check when the header is absent', () => {
     const verdict = evaluateRateLimitTest(test3, burst([200, 200, 200, 429, 429]));
-    expect(check(verdict, 'remaining').state).toBe('skipped');
+    expect(check(verdict, 'remaining')).toMatchObject({
+      state: 'skipped',
+      detail: 'The accepted responses have no X-RateLimit-Remaining header',
+    });
+  });
+
+  it('warns, and does not fail, when some accepted responses lack the remaining header', () => {
+    // An error handler builds the 409s, so only the 201 and the 429s carry the header
+    const verdict = evaluateRateLimitTest(
+      test3,
+      burst([201, 409, 409, 429, 429], (i, status): Record<string, string> => (status === 409 ? {} : { 'X-RateLimit-Remaining': i === 0 ? '2' : '0' })),
+    );
+    expect(verdict.passed).toBe(true);
+    expect(check(verdict, 'remaining')).toMatchObject({
+      state: 'warn',
+      detail: "Missing on 2 of 3 accepted responses (status 409), so the countdown can't be confirmed. Values present: 2",
+    });
+  });
+
+  it('still fails when the values that are present do not fall', () => {
+    const verdict = evaluateRateLimitTest(
+      test3,
+      burst([200, 409, 200, 429, 429], (_i, status): Record<string, string> => (status === 409 ? {} : { 'X-RateLimit-Remaining': '2' })),
+    );
+    expect(check(verdict, 'remaining').state).toBe('fail');
+    expect(check(verdict, 'remaining').detail).toContain('The value does not fall with each request');
   });
 
   it('fails the remaining check when the value does not fall, without failing the test', () => {

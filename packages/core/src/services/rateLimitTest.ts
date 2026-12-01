@@ -334,12 +334,28 @@ export function evaluateRateLimitTest(
   const remaining = acceptedBeforeLimit
     .map((it) => header(it, remainingHeader))
     .filter((value): value is string => value !== undefined);
+  // Accepted responses without the header, such as a 409 that an error handler built
+  const missingRemaining = acceptedBeforeLimit.filter((it) => header(it, remainingHeader) === undefined);
   if (remaining.length === 0) {
     checks.push({
       id: 'remaining',
       label: 'X-RateLimit-Remaining counts down to 0',
       state: 'skipped',
-      detail: 'The responses have no X-RateLimit-Remaining header',
+      detail: 'The accepted responses have no X-RateLimit-Remaining header',
+    });
+  } else if (missingRemaining.length > 0) {
+    // The count can't be followed through requests that don't report it
+    const numbers = remaining.map((value) => Number(value.trim()));
+    const falling = numbers.every((n, i) => Number.isFinite(n) && (i === 0 || n < numbers[i - 1]));
+    const statuses = [...new Set(missingRemaining.map((it) => it.status))].join(', ');
+    checks.push({
+      id: 'remaining',
+      label: `${remainingHeader} counts down to 0`,
+      state: falling ? 'warn' : 'fail',
+      detail:
+        `Missing on ${missingRemaining.length} of ${plural(acceptedBeforeLimit.length, 'accepted response')} ` +
+        `(status ${statuses}), so the countdown can't be confirmed. Values present: ${remaining.join(', ')}` +
+        (falling ? '' : '. The value does not fall with each request'),
     });
   } else {
     const numbers = remaining.map((value) => Number(value.trim()));
