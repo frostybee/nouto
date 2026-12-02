@@ -15,6 +15,8 @@ describe('withDefaultScheme', () => {
     ['printer.local', 'http://printer.local'],
     ['app.localhost:5173', 'http://app.localhost:5173'],
     ['svc.internal/x', 'http://svc.internal/x'],
+    ['nas.lan/files', 'http://nas.lan/files'],
+    ['router.home.arpa', 'http://router.home.arpa'],
     ['LOCALHOST/x', 'http://LOCALHOST/x'],
     ['user:pass@localhost:8080/x', 'http://user:pass@localhost:8080/x'],
   ])('sends the local host %s over http://', (input, expected) => {
@@ -30,6 +32,26 @@ describe('withDefaultScheme', () => {
     ['1.2.3.4.example.com', 'https://1.2.3.4.example.com'],
     ['mylocal.com', 'https://mylocal.com'],
   ])('sends the host %s over https://', (input, expected) => {
+    expect(withDefaultScheme(input)).toBe(expected);
+  });
+
+  it.each([
+    ['example.com:80/x', 'http://example.com:80/x'],
+    ['api.github.com:80', 'http://api.github.com:80'],
+    ['localhost:443/x', 'https://localhost:443/x'],
+    ['127.0.0.1:443', 'https://127.0.0.1:443'],
+    ['[::1]:443/x', 'https://[::1]:443/x'],
+    ['myserver:443', 'https://myserver:443'],
+    ['nas.lan:443', 'https://nas.lan:443'],
+    ['user:pass@example.com:80/x', 'http://user:pass@example.com:80/x'],
+    // Other ports leave the host rule in charge
+    ['example.com:8080/x', 'https://example.com:8080/x'],
+    ['example.com:8443', 'https://example.com:8443'],
+    ['localhost:8443', 'http://localhost:8443'],
+    ['example.com:4430', 'https://example.com:4430'],
+    // A port-like number in the path does not count
+    ['example.com/a:80', 'https://example.com/a:80'],
+  ])('lets port 80 or 443 decide: %s', (input, expected) => {
     expect(withDefaultScheme(input)).toBe(expected);
   });
 

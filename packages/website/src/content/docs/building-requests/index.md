@@ -18,7 +18,20 @@ Type or paste the URL into the input next to the method. As you type, the URL ba
 - Suggests URLs from your collections and history after you type two characters.
 - Fills in the method, URL, headers, auth, and body when you paste a cURL command.
 
-If the URL has no scheme, for example `api.example.com/users`, Nouto shows **Did you mean https://api.example.com/users?** below the bar. Select the suggestion or press `Ctrl+I` to apply it. To apply these fixes without asking, turn on **Auto-correct URLs** in **Settings > General**. If you send a URL without a scheme, Nouto uses `http://`.
+If the URL has no scheme, for example `api.example.com/users`, Nouto shows **Did you mean https://api.example.com/users?** below the bar. Select the suggestion or press `Ctrl+I` to apply it. To apply these fixes without asking, turn on **Auto-correct URLs** in **Settings > General**.
+
+If you send a URL without a scheme, Nouto chooses the scheme from the host and port. The suggestion, the collection runner, and benchmarks use the same rules:
+
+| URL without a scheme | Scheme |
+| --- | --- |
+| Port 80, for example `example.com:80` | `http://` |
+| Port 443, for example `localhost:443` | `https://` |
+| `localhost` or an IP address, for example `127.0.0.1:3000` | `http://` |
+| A single-word host, for example `myserver:9000` | `http://` |
+| A host ending in `.local`, `.localhost`, `.test`, `.internal`, `.lan`, or `.home.arpa` | `http://` |
+| Any other host, for example `api.example.com` or `example.com:8080` | `https://` |
+
+The first matching row applies. When a variable holds the host, as in `{{host}}/users`, Nouto applies the rules to the variable's value. To use a different scheme, type it in the URL.
 
 ## Request tabs
 

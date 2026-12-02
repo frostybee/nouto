@@ -79,32 +79,38 @@ function validateUrlFormat(url: string, hasVariables: boolean): ValidationResult
   }
 }
 
-/** Top-level names reserved for local and private networks, which rarely serve HTTPS. */
-const LOCAL_SUFFIXES = ['.localhost', '.local', '.test', '.internal'];
+/** Name endings reserved for local and private networks, which rarely serve HTTPS. */
+const LOCAL_SUFFIXES = ['.localhost', '.local', '.test', '.internal', '.lan', '.home.arpa'];
 
 /**
- * Whether a URL without a scheme points at a local or private server: `localhost`,
- * an IP address, a single-label name such as `myserver`, or a reserved local suffix.
+ * The scheme for a URL that has none. An explicit port 80 means `http` and port 443
+ * means `https`, whatever the host. Otherwise a local or private host gets `http`:
+ * `localhost`, an IP address, a single-label name such as `myserver`, or a name with
+ * a reserved local ending. Any other host gets `https`.
  */
-function isLocalHost(urlWithoutScheme: string): boolean {
+function defaultSchemeFor(urlWithoutScheme: string): 'http' | 'https' {
   // The authority ends at the path, query or fragment; drop any `user:pass@`
   const authority = urlWithoutScheme.split(/[/?#]/, 1)[0];
   const hostPort = authority.slice(authority.lastIndexOf('@') + 1).toLowerCase();
+  const port = /:(\d+)$/.exec(hostPort)?.[1];
+  if (port === '80') return 'http';
+  if (port === '443') return 'https';
   // A bracketed IPv6 address
-  if (hostPort.startsWith('[')) return true;
+  if (hostPort.startsWith('[')) return 'http';
   const host = hostPort.replace(/:\d*$/, '').replace(/\.$/, '');
-  if (host === 'localhost' || !host.includes('.')) return true;
+  if (host === 'localhost' || !host.includes('.')) return 'http';
   // An IPv4 address. A host of only digits and dots is never a public name, and
   // counting a partial one (`192.168.1`) keeps the choice stable while it is typed.
-  if (/^[\d.]+$/.test(host)) return true;
-  return LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix));
+  if (/^[\d.]+$/.test(host)) return 'http';
+  return LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix)) ? 'http' : 'https';
 }
 
 /**
  * The URL a request is sent to when the user left out the scheme. A local or
  * private host (`localhost`, an IP address, `myserver`, `api.test`) gets `http://`,
  * because local servers rarely have a certificate. Any other host gets `https://`,
- * which saves the redirect a public API would answer plain HTTP with.
+ * which saves the redirect a public API would answer plain HTTP with. An explicit
+ * port 80 or 443 decides the scheme instead of the host.
  *
  * Send, the collection runner and benchmarks must agree on this, so they share it.
  * The desktop runner has the same rule in Rust (`services/url_scheme.rs`).
@@ -115,7 +121,7 @@ export function withDefaultScheme(url: string): string {
   const trimmed = url.trim();
   // A port colon (`localhost:8080`) is not a scheme: a scheme is followed by `://`
   if (!trimmed || /^[\w+.-]+:\/\//.test(trimmed)) return trimmed;
-  return `${isLocalHost(trimmed) ? 'http' : 'https'}://${trimmed}`;
+  return `${defaultSchemeFor(trimmed)}://${trimmed}`;
 }
 
 /**
