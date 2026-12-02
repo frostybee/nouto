@@ -16,4 +16,5 @@ pub mod script_engine;
 pub mod secret_extraction;
 pub mod security;
 pub mod storage;
+pub mod url_scheme;
 pub mod ws_session_storage;

@@ -10,6 +10,7 @@ use crate::models::types::{
 use crate::services::http_client::{set_default_header, HttpClient, HttpRequestConfig};
 use crate::services::runner_history::RunnerHistory as RunnerHistorySvc;
 use crate::services::storage::{ProjectStorageService, StorageService};
+use crate::services::url_scheme::with_default_scheme;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -1458,16 +1459,8 @@ async fn execute_request_from_json(
         .get("method")
         .and_then(|v| v.as_str())
         .unwrap_or("GET");
-    let mut url = request
-        .get("url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    // Auto-prepend http:// if no protocol specified (matches Postman/Insomnia behavior;
-    // servers requiring HTTPS will redirect via 301/302)
-    if !url.is_empty() && !url.contains("://") {
-        url = format!("http://{}", url);
-    }
+    // A URL without a scheme gets http:// for a local host and https:// otherwise, as Send does
+    let url = with_default_scheme(request.get("url").and_then(|v| v.as_str()).unwrap_or(""));
 
     let config = HttpRequestConfig {
         method: HttpMethod(method_str.to_string()),

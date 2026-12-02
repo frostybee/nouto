@@ -79,17 +79,41 @@ function validateUrlFormat(url: string, hasVariables: boolean): ValidationResult
   }
 }
 
+/** Top-level names reserved for local and private networks, which rarely serve HTTPS. */
+const LOCAL_SUFFIXES = ['.localhost', '.local', '.test', '.internal'];
+
 /**
- * The URL a request is sent to when the user left out the scheme: `http://` is
- * added, as Postman and Insomnia do. A server that requires HTTPS redirects.
+ * Whether a URL without a scheme points at a local or private server: `localhost`,
+ * an IP address, a single-label name such as `myserver`, or a reserved local suffix.
+ */
+function isLocalHost(urlWithoutScheme: string): boolean {
+  // The authority ends at the path, query or fragment; drop any `user:pass@`
+  const authority = urlWithoutScheme.split(/[/?#]/, 1)[0];
+  const hostPort = authority.slice(authority.lastIndexOf('@') + 1).toLowerCase();
+  // A bracketed IPv6 address
+  if (hostPort.startsWith('[')) return true;
+  const host = hostPort.replace(/:\d*$/, '').replace(/\.$/, '');
+  if (host === 'localhost' || !host.includes('.')) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+  return LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
+/**
+ * The URL a request is sent to when the user left out the scheme. A local or
+ * private host (`localhost`, an IP address, `myserver`, `api.test`) gets `http://`,
+ * because local servers rarely have a certificate. Any other host gets `https://`,
+ * which saves the redirect a public API would answer plain HTTP with.
+ *
  * Send, the collection runner and benchmarks must agree on this, so they share it.
- * Call it after variable substitution, so a variable can supply the scheme.
+ * The desktop runner has the same rule in Rust (`services/url_scheme.rs`).
+ * Call it after variable substitution, so `{{host}}/x` is judged by the host the
+ * variable holds, and a variable can supply the scheme itself.
  */
 export function withDefaultScheme(url: string): string {
   const trimmed = url.trim();
   // A port colon (`localhost:8080`) is not a scheme: a scheme is followed by `://`
   if (!trimmed || /^[\w+.-]+:\/\//.test(trimmed)) return trimmed;
-  return `http://${trimmed}`;
+  return `${isLocalHost(trimmed) ? 'http' : 'https'}://${trimmed}`;
 }
 
 /**

@@ -109,3 +109,33 @@ describe('resolveEffectiveAuth', () => {
     setGlobalVariables([]);
   });
 });
+
+describe('resolveRequestVariables: default scheme', () => {
+  const body = { type: 'none', content: '' } as BodyState;
+  const auth = { type: 'none' } as AuthState;
+  const resolve = (url: string) => resolveRequestVariables(url, body, auth).url;
+
+  afterEach(() => setGlobalVariables([]));
+
+  it('uses http:// for a local host and https:// for any other', () => {
+    expect(resolve('localhost/ratelimit-api/')).toBe('http://localhost/ratelimit-api/');
+    expect(resolve('127.0.0.1:8080/x')).toBe('http://127.0.0.1:8080/x');
+    expect(resolve('api.github.com/users')).toBe('https://api.github.com/users');
+  });
+
+  it('leaves a URL that has a scheme alone', () => {
+    expect(resolve('http://api.github.com')).toBe('http://api.github.com');
+    expect(resolve('https://localhost:8443')).toBe('https://localhost:8443');
+  });
+
+  it('judges a host held in a variable by its value', () => {
+    setGlobalVariables([
+      { key: 'local', value: 'localhost:3000', enabled: true },
+      { key: 'remote', value: 'api.github.com', enabled: true },
+      { key: 'full', value: 'http://api.github.com', enabled: true },
+    ]);
+    expect(resolve('{{local}}/x')).toBe('http://localhost:3000/x');
+    expect(resolve('{{remote}}/x')).toBe('https://api.github.com/x');
+    expect(resolve('{{full}}/x')).toBe('http://api.github.com/x');
+  });
+});

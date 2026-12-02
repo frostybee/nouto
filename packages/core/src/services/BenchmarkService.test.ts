@@ -260,7 +260,20 @@ describe('BenchmarkService', () => {
       expect(callConfig.url).toBe('https://dev.example.com/api/users');
     });
 
-    it('sends a URL without a scheme over http://, as Send does', async () => {
+    it('sends a public host without a scheme over https://, also when a variable holds the host', async () => {
+      mockExecuteRequest.mockResolvedValue(makeMockResponse());
+      const envData = makeEnvData({ globalVariables: [{ key: 'host', value: 'api.github.com', enabled: true }] });
+
+      await service.run(makeRequest({ url: 'api.github.com/users' }), makeConfig({ iterations: 1 }), envData, jest.fn(), jest.fn());
+      await service.run(makeRequest({ url: '{{host}}/users' }), makeConfig({ iterations: 1 }), envData, jest.fn(), jest.fn());
+
+      expect(mockExecuteRequest.mock.calls.map((call) => call[0].url)).toEqual([
+        'https://api.github.com/users',
+        'https://api.github.com/users',
+      ]);
+    });
+
+    it('sends a local URL without a scheme over http://, as Send does', async () => {
       mockExecuteRequest.mockResolvedValue(makeMockResponse());
 
       const request = makeRequest({ url: 'localhost:1234/ratelimit-api/' });

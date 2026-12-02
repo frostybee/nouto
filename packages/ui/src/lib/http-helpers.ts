@@ -3,7 +3,7 @@
  */
 
 import { substituteVariables, collectionScopedHeaders } from '../stores/environment.svelte';
-import { substitutePathParams } from '@nouto/core';
+import { substitutePathParams, withDefaultScheme } from '@nouto/core';
 import { resolveRequestWithInheritance } from '@nouto/core/services/InheritanceService';
 import type { AuthInheritance, AuthState, BodyState, Collection, KeyValue, PathParam } from '../types';
 
@@ -58,10 +58,9 @@ export function resolveRequestVariables(
   // Substitute path params first, then environment variables
   let resolvedUrl = pathParams?.length ? substitutePathParams(url, pathParams) : url;
   resolvedUrl = substituteVariables(resolvedUrl);
-  // Auto-prepend http:// if no protocol specified (matches Postman/Insomnia behavior)
-  if (resolvedUrl && !/^[\w+.-]+:\/\//.test(resolvedUrl)) {
-    resolvedUrl = 'http://' + resolvedUrl;
-  }
+  // A URL without a scheme gets http:// for a local host and https:// otherwise.
+  // After substitution, so a host held in a variable is judged by its value.
+  resolvedUrl = withDefaultScheme(resolvedUrl);
 
   const resolvedBody = { ...body };
   if (resolvedBody.content) resolvedBody.content = substituteVariables(resolvedBody.content);
