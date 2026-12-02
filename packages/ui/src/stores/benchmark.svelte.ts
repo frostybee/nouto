@@ -36,6 +36,8 @@ interface BenchmarkState {
   collectionId?: string;
   config: BenchmarkConfig;
   progress: { current: number; total: number };
+  /** Cancel was clicked and the backend has not confirmed yet */
+  cancelRequested: boolean;
   iterations: BenchmarkIteration[];
   statistics: BenchmarkStatistics | null;
   distribution: { bucket: string; count: number }[];
@@ -71,6 +73,7 @@ export const benchmarkState = $state<BenchmarkState>({
   requestUrl: '',
   config: { ...defaultConfig },
   progress: { current: 0, total: 0 },
+  cancelRequested: false,
   iterations: [],
   statistics: null,
   distribution: [],
@@ -84,6 +87,36 @@ export const benchmarkState = $state<BenchmarkState>({
   burstCount: 0,
   verdict: null,
 });
+
+// Live updates arrive once or twice per request. Applying each one re-renders the
+// panel, and on a run of thousands of requests the webview falls so far behind
+// that a click on Cancel is never handled. They are collected here and applied
+// together a few times a second.
+const FLUSH_INTERVAL_MS = 100;
+let pendingIterations: BenchmarkIteration[] = [];
+let pendingProgress: { current: number; total: number } | null = null;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleFlush() {
+  // A timer, not requestAnimationFrame, which does not fire in a hidden webview
+  if (flushTimer === null) flushTimer = setTimeout(flushBenchmarkUpdates, FLUSH_INTERVAL_MS);
+}
+
+function discardPending() {
+  if (flushTimer !== null) clearTimeout(flushTimer);
+  flushTimer = null;
+  pendingIterations = [];
+  pendingProgress = null;
+}
+
+/** Apply the buffered live updates now. Runs on a timer; exported for tests. */
+export function flushBenchmarkUpdates() {
+  const iterations = pendingIterations;
+  const progress = pendingProgress;
+  discardPending();
+  if (progress) benchmarkState.progress = progress;
+  if (iterations.length > 0) benchmarkState.iterations.push(...iterations);
+}
 
 export function benchmarkStatus() { return benchmarkState.status; }
 export function benchmarkProgress() { return benchmarkState.progress; }
@@ -108,6 +141,8 @@ export function initBenchmark(data: {
   requestUrl: string;
   collectionId?: string;
 }) {
+  discardPending();
+  benchmarkState.cancelRequested = false;
   benchmarkState.status = 'idle';
   benchmarkState.requestId = data.requestId;
   benchmarkState.requestName = data.requestName;
@@ -125,6 +160,8 @@ export function initBenchmark(data: {
 }
 
 export function setRunning() {
+  discardPending();
+  benchmarkState.cancelRequested = false;
   benchmarkState.status = 'running';
   benchmarkState.iterations = [];
   benchmarkState.statistics = null;
@@ -134,16 +171,32 @@ export function setRunning() {
 export function updateProgress(current: number, total: number) {
   // The recovery run is one request; the burst's progress stays on screen
   if (benchmarkState.rateLimitPhase === 'recovery') return;
-  benchmarkState.progress = { current, total };
+  if (benchmarkState.cancelRequested) return;
+  pendingProgress = { current, total };
+  scheduleFlush();
 }
 
 export function addIteration(iteration: BenchmarkIteration) {
   // The recovery request is added, renumbered, when its run completes
   if (benchmarkState.rateLimitPhase === 'recovery') return;
-  benchmarkState.iterations = [...benchmarkState.iterations, iteration];
+  if (benchmarkState.cancelRequested) return;
+  pendingIterations.push(iteration);
+  scheduleFlush();
+}
+
+/**
+ * Cancel was clicked. The backend confirms with a completed or cancelled message,
+ * which carries the finished iterations, so live updates still in flight are dropped.
+ */
+export function requestCancel() {
+  if (benchmarkState.status !== 'running') return;
+  discardPending();
+  benchmarkState.cancelRequested = true;
 }
 
 export function setCompleted(result: BenchmarkResult) {
+  discardPending();
+  benchmarkState.cancelRequested = false;
   if (benchmarkState.rateLimitPhase === 'burst') {
     completeBurst(result);
     return;
@@ -159,6 +212,9 @@ export function setCompleted(result: BenchmarkResult) {
 }
 
 export function setCancelled() {
+  // Keep the iterations received so far: this message carries no result
+  flushBenchmarkUpdates();
+  benchmarkState.cancelRequested = false;
   benchmarkState.status = 'cancelled';
   if (benchmarkState.rateLimitPhase !== 'idle') {
     benchmarkState.rateLimitPhase = 'done';
@@ -171,6 +227,8 @@ export function updateConfig(updates: Partial<BenchmarkConfig>) {
 }
 
 export function resetBenchmark() {
+  discardPending();
+  benchmarkState.cancelRequested = false;
   benchmarkState.status = 'idle';
   benchmarkState.iterations = [];
   benchmarkState.statistics = null;
@@ -210,6 +268,7 @@ export function startRecovery(): BenchmarkConfig {
 /** Stop waiting for the limit to reset. The burst is still judged; the recovery check is skipped. */
 export function cancelRateLimitWait() {
   if (benchmarkState.rateLimitPhase !== 'waiting') return;
+  benchmarkState.cancelRequested = false;
   finishRateLimitTest({ recoveryCancelled: true });
   benchmarkState.status = 'cancelled';
 }

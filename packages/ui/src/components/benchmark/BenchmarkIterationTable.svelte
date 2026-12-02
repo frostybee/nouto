@@ -11,6 +11,7 @@
     separator,
     expected,
     highlightHeaders = [],
+    maxRows,
     expandedRows = $bindable(new Set<number>()),
   }: {
     iterations: BenchmarkIteration[];
@@ -23,6 +24,11 @@
     expected?: string[];
     /** Header names to emphasise in an expanded row's response details */
     highlightHeaders?: string[];
+    /**
+     * Show only the most recent rows, at most this many. Used while a run is in
+     * progress, when rendering every row of a large run would stall the panel.
+     */
+    maxRows?: number;
     /**
      * Iteration numbers of the open rows. Several can be open, to compare responses.
      * Bind it to keep rows open when the table is replaced, as happens when a run
@@ -83,11 +89,18 @@
 
   // Send time of each request, as an offset from the first one
   const elapsed = $derived(elapsedMs(iterations));
+
+  // Index of the first row shown; rows before it are hidden by `maxRows`
+  const offset = $derived(maxRows !== undefined && iterations.length > maxRows ? iterations.length - maxRows : 0);
+  const visible = $derived(offset > 0 ? iterations.slice(offset) : iterations);
 </script>
 
 <div class="iteration-section">
   <h3>
     Iterations ({iterations.length})
+    {#if offset > 0}
+      <span class="showing">showing the latest {visible.length}</span>
+    {/if}
     {#if expected}
       <InfoPopover label="the Expected and Result columns" text={expectationsInfo} />
     {/if}
@@ -115,7 +128,8 @@
         </tr>
       </thead>
       <tbody>
-        {#each iterations as iter, i}
+        {#each visible as iter, row (iter.iteration)}
+          {@const i = offset + row}
           {#if separator && iter.iteration === separator.beforeIteration}
             <tr class="separator">
               <td colspan={columnCount}>{separator.label}</td>
@@ -189,6 +203,12 @@
     margin: 0 0 0.923rem;
     padding-bottom: 0.615rem;
     border-bottom: 1px solid var(--hf-panel-border);
+  }
+
+  .showing {
+    font-size: 0.846rem;
+    font-weight: 400;
+    color: var(--hf-descriptionForeground);
   }
 
   .table-container {

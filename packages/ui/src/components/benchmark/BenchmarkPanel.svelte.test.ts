@@ -3,7 +3,14 @@ import { flushSync, mount, unmount } from 'svelte';
 import { RATE_LIMIT_HEADERS } from '@nouto/core';
 import type { BenchmarkIteration, BenchmarkResult } from '../../types';
 import BenchmarkPanel from './BenchmarkPanel.svelte';
-import { benchmarkState, initBenchmark, setCompleted, addIteration, updateRateLimitConfig } from '../../stores/benchmark.svelte';
+import {
+  benchmarkState,
+  initBenchmark,
+  setCompleted,
+  addIteration,
+  flushBenchmarkUpdates,
+  updateRateLimitConfig,
+} from '../../stores/benchmark.svelte';
 
 const START = 1_000_000;
 
@@ -145,6 +152,43 @@ describe('BenchmarkPanel: rate limit test', () => {
     expect(target.querySelector('.verdict-badge')?.textContent?.trim()).toBe('PASS');
     expect(target.querySelector('tr.separator')?.textContent?.trim()).toBe('Waited 6s for the limit to reset');
     expect(target.querySelectorAll('.iteration-section tbody tr:not(.separator)')).toHaveLength(6);
+  });
+
+  it('cancelling a run tells the backend once and shows that the cancel is pending', () => {
+    click('Run Benchmark');
+    click('Cancel');
+
+    const pending = button('Cancelling...');
+    expect(pending?.disabled).toBe(true);
+    pending?.click();
+    flushSync();
+    expect(postMessage.mock.calls.map((c) => c[0].type).filter((t) => t === 'cancelBenchmark')).toHaveLength(1);
+
+    setCompleted({ ...runResult(burst([200, 200])), cancelled: true });
+    flushSync();
+    expect(benchmarkState.status).toBe('cancelled');
+    expect(button('New Benchmark')).toBeDefined();
+  });
+
+  it('shows only the latest rows of a large run while it is in progress', () => {
+    click('Run Benchmark');
+    const rows = burst(Array.from({ length: 450 }, () => 200));
+    for (const row of rows) addIteration(row);
+    flushBenchmarkUpdates();
+    flushSync();
+
+    const live = Array.from(target.querySelectorAll('.iteration-section tbody tr.data-row'));
+    expect(live).toHaveLength(200);
+    expect(target.querySelector('.iteration-section h3')?.textContent).toContain('Iterations (450)');
+    expect(target.querySelector('.iteration-section h3')?.textContent).toContain('showing the latest 200');
+    // Row 251 is the first one shown; its elapsed time still counts from request 1
+    const first = Array.from(live[0].querySelectorAll('td')).map((td) => td.textContent?.trim());
+    expect(first.slice(0, 2)).toEqual(['251', '+25000ms']);
+
+    // The results list every iteration
+    setCompleted(runResult(rows));
+    flushSync();
+    expect(target.querySelectorAll('.iteration-section tbody tr.data-row')).toHaveLength(450);
   });
 
   it('cancelling the wait keeps the burst verdict and sends nothing to the backend', () => {
@@ -385,6 +429,7 @@ describe('BenchmarkPanel: response details', () => {
     click('Run test');
     const live = withDetails([200, 200, 200, 429, 429]);
     for (const row of live.slice(0, 2)) addIteration(row);
+    flushBenchmarkUpdates();
     flushSync();
 
     toggles()[1].click();

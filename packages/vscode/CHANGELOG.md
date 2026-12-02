@@ -4,6 +4,10 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Cancel** works on benchmarks with thousands of iterations. Before, the panel fell behind on large runs and the click was not handled. While a run is in progress the iteration table shows the latest 200 requests; the results list all of them.
+
 ## [1.7.0] - 2026-12-01
 
 ### Added

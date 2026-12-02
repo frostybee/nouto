@@ -164,6 +164,7 @@ describe('benchmark store: rate limit test', () => {
       // Live events from the recovery run don't disturb the burst's rows
       addIteration(recoveryRun(200).iterations[0]);
       updateProgress(1, 1);
+      vi.advanceTimersByTime(1000);
       expect(benchmarkState.iterations).toHaveLength(5);
 
       setCompleted(recoveryRun(200));

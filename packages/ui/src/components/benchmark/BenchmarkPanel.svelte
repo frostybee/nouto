@@ -10,6 +10,7 @@
     startRateLimitTest,
     startRecovery,
     cancelRateLimitWait,
+    requestCancel,
     rateLimitExportData,
   } from '../../stores/benchmark.svelte';
   import BenchmarkConfigForm from './BenchmarkConfigForm.svelte';
@@ -51,8 +52,13 @@
       cancelRateLimitWait();
       return;
     }
+    if (bench.cancelRequested) return;
+    requestCancel();
     postMessage({ type: 'cancelBenchmark' });
   }
+
+  // Rows shown while a run is in progress. The results view lists every iteration.
+  const LIVE_TABLE_ROWS = 200;
 
   function handleExport(format: string) {
     const rateLimitTest = rateLimitExportData();
@@ -184,7 +190,9 @@
           {:else}
             <span>Running... {bench.progress.current} / {bench.progress.total} ({progressPercent}%)</span>
           {/if}
-          <button class="cancel-btn" onclick={handleCancel}>Cancel</button>
+          <button class="cancel-btn" onclick={handleCancel} disabled={bench.cancelRequested}>
+            {bench.cancelRequested ? 'Cancelling...' : 'Cancel'}
+          </button>
         </div>
         <div class="progress-bar">
           <div
@@ -199,6 +207,7 @@
           captureHeaders={tableHeaders}
           hideEmptyHeaders={isRateLimit}
           highlightHeaders={isRateLimit ? tableHeaders : []}
+          maxRows={LIVE_TABLE_ROWS}
           bind:expandedRows
         />
       {/if}
@@ -380,8 +389,13 @@
     font-size: 0.923rem;
   }
 
-  .cancel-btn:hover {
+  .cancel-btn:hover:not(:disabled) {
     background: var(--hf-button-secondaryHoverBackground);
+  }
+
+  .cancel-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
 
   .results-actions {

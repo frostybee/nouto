@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   benchmarkState,
   benchmarkStatus,
@@ -12,6 +12,8 @@ import {
   addIteration,
   setCompleted,
   setCancelled,
+  requestCancel,
+  flushBenchmarkUpdates,
   updateConfig,
   resetBenchmark,
 } from './benchmark.svelte';
@@ -143,7 +145,94 @@ describe('benchmark store', () => {
   describe('updateProgress', () => {
     it('should update progress values', () => {
       updateProgress(5, 10);
+      flushBenchmarkUpdates();
       expect(benchmarkProgress()).toEqual({ current: 5, total: 10 });
+    });
+  });
+
+  describe('live update batching', () => {
+    const iter = (n: number) => ({ iteration: n, status: 200, statusText: 'OK', duration: 100, size: 0, success: true, timestamp: n });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('applies the updates of a burst together, after a short delay', () => {
+      setRunning();
+      for (let n = 1; n <= 500; n++) {
+        addIteration(iter(n));
+        updateProgress(n, 5000);
+      }
+      expect(benchmarkIterations()).toHaveLength(0);
+      expect(benchmarkProgress()).toEqual({ current: 0, total: 0 });
+
+      vi.advanceTimersByTime(100);
+      expect(benchmarkIterations()).toHaveLength(500);
+      expect(benchmarkIterations()[499].iteration).toBe(500);
+      expect(benchmarkProgress()).toEqual({ current: 500, total: 5000 });
+
+      addIteration(iter(501));
+      vi.advanceTimersByTime(100);
+      expect(benchmarkIterations()).toHaveLength(501);
+    });
+
+    it('drops buffered updates when the result arrives', () => {
+      setRunning();
+      addIteration(iter(1));
+      setCompleted({
+        requestName: 'Test', url: 'http://localhost', method: 'GET' as const,
+        config: { iterations: 1, concurrency: 1, delayBetweenMs: 0 },
+        startedAt: '', completedAt: '',
+        statistics: null as any,
+        distribution: [],
+        iterations: [iter(1)],
+      });
+      vi.advanceTimersByTime(1000);
+      expect(benchmarkIterations()).toHaveLength(1);
+    });
+
+    it('ignores live updates once cancel is requested, until the run ends', () => {
+      setRunning();
+      addIteration(iter(1));
+      vi.advanceTimersByTime(100);
+      addIteration(iter(2));
+
+      requestCancel();
+      expect(benchmarkState.cancelRequested).toBe(true);
+      addIteration(iter(3));
+      updateProgress(3, 10);
+      vi.advanceTimersByTime(1000);
+      expect(benchmarkIterations()).toHaveLength(1);
+      expect(benchmarkProgress()).toEqual({ current: 0, total: 0 });
+
+      setCompleted({
+        requestName: 'Test', url: 'http://localhost', method: 'GET' as const,
+        config: { iterations: 10, concurrency: 1, delayBetweenMs: 0 },
+        startedAt: '', completedAt: '',
+        statistics: null as any,
+        distribution: [],
+        iterations: [iter(1), iter(2), iter(3)],
+        cancelled: true,
+      });
+      expect(benchmarkState.cancelRequested).toBe(false);
+      expect(benchmarkStatus()).toBe('cancelled');
+      expect(benchmarkIterations()).toHaveLength(3);
+    });
+
+    it('does not request a cancel when nothing is running', () => {
+      requestCancel();
+      expect(benchmarkState.cancelRequested).toBe(false);
+    });
+
+    it('keeps the buffered iterations when the run is cancelled without a result', () => {
+      setRunning();
+      addIteration(iter(1));
+      setCancelled();
+      expect(benchmarkIterations()).toHaveLength(1);
     });
   });
 
@@ -151,6 +240,7 @@ describe('benchmark store', () => {
     it('should append an iteration', () => {
       const iter = { iteration: 0, status: 200, statusText: 'OK', duration: 100, size: 0, success: true, timestamp: Date.now() };
       addIteration(iter);
+      flushBenchmarkUpdates();
       expect(benchmarkIterations()).toHaveLength(1);
       expect(benchmarkIterations()[0]).toEqual(iter);
     });
@@ -160,6 +250,7 @@ describe('benchmark store', () => {
       addIteration({ iteration: 0, status: 200, statusText: 'OK', duration: 100, size: 0, success: true, timestamp: now });
       addIteration({ iteration: 1, status: 200, statusText: 'OK', duration: 150, size: 0, success: true, timestamp: now });
       addIteration({ iteration: 2, status: 500, statusText: 'Internal Server Error', duration: 50, size: 0, success: false, timestamp: now, error: 'Server error' });
+      flushBenchmarkUpdates();
 
       expect(benchmarkIterations()).toHaveLength(3);
       expect(benchmarkIterations()[2].error).toBe('Server error');
