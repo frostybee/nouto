@@ -94,7 +94,9 @@ function isLocalHost(urlWithoutScheme: string): boolean {
   if (hostPort.startsWith('[')) return true;
   const host = hostPort.replace(/:\d*$/, '').replace(/\.$/, '');
   if (host === 'localhost' || !host.includes('.')) return true;
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+  // An IPv4 address. A host of only digits and dots is never a public name, and
+  // counting a partial one (`192.168.1`) keeps the choice stable while it is typed.
+  if (/^[\d.]+$/.test(host)) return true;
   return LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
@@ -150,11 +152,13 @@ export function suggestUrlFix(url: string): string | null {
     }
   }
 
-  // Missing protocol - suggest https:// (or wss:// for ws-looking URLs)
+  // Missing scheme: suggest the one the request would be sent with anyway, so the
+  // suggestion (applied as typed when auto-correct is on) never disagrees with Send
   if (trimmed && !trimmed.startsWith('http://') && !trimmed.startsWith('https://') && !trimmed.startsWith('ws://') && !trimmed.startsWith('wss://')) {
-    // Check if it looks like a domain
-    if (/^[a-zA-Z0-9]/.test(trimmed) && (trimmed.includes('.') || trimmed.startsWith('localhost'))) {
-      return `https://${trimmed}`;
+    // Check if it looks like a domain. A trailing dot means the host is still being typed.
+    if (/^[a-zA-Z0-9]/.test(trimmed) && (trimmed.includes('.') || trimmed.startsWith('localhost')) && !trimmed.endsWith('.')) {
+      const fixed = withDefaultScheme(trimmed);
+      return fixed !== trimmed ? fixed : null;
     }
   }
 

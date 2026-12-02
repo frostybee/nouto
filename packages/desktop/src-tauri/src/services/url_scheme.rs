@@ -41,12 +41,10 @@ fn is_local_host(url_without_scheme: &str) -> bool {
     if host == "localhost" || !host.contains('.') {
         return true;
     }
-    let parts: Vec<&str> = host.split('.').collect();
-    let is_ipv4 = parts.len() == 4
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit()));
-    is_ipv4 || LOCAL_SUFFIXES.iter().any(|suffix| host.ends_with(suffix))
+    // An IPv4 address. A host of only digits and dots is never a public name, and
+    // counting a partial one (`192.168.1`) keeps the choice stable while it is typed.
+    let is_numeric = host.chars().all(|c| c.is_ascii_digit() || c == '.');
+    is_numeric || LOCAL_SUFFIXES.iter().any(|suffix| host.ends_with(suffix))
 }
 
 /// The URL a request is sent to when the scheme is missing: `http://` for a local or
@@ -79,6 +77,7 @@ mod tests {
             ("127.0.0.1:3000", "http://127.0.0.1:3000"),
             ("192.168.1.20/ping", "http://192.168.1.20/ping"),
             ("8.8.8.8", "http://8.8.8.8"),
+            ("192.168.1", "http://192.168.1"),
             ("[::1]:3000/x", "http://[::1]:3000/x"),
             ("myserver:9000/health", "http://myserver:9000/health"),
             ("api.test/users", "http://api.test/users"),
