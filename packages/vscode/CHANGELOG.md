@@ -7,6 +7,7 @@ All notable changes to the Nouto VS Code extension will be documented in this fi
 ### Fixed
 
 - **Cancel** works on benchmarks with thousands of iterations. Before, the panel fell behind on large runs and the click was not handled. While a run is in progress the iteration table shows the latest 200 requests; the results list all of them.
+- A benchmark or rate limit test on a URL without a scheme, such as `localhost/api` or a bare IP address, is sent over `http://`, as **Send** does. Before, it was sent over HTTPS and failed against a plain local server, often with a certificate error.
 
 ## [1.7.0] - 2026-12-01
 

@@ -80,6 +80,19 @@ function validateUrlFormat(url: string, hasVariables: boolean): ValidationResult
 }
 
 /**
+ * The URL a request is sent to when the user left out the scheme: `http://` is
+ * added, as Postman and Insomnia do. A server that requires HTTPS redirects.
+ * Send, the collection runner and benchmarks must agree on this, so they share it.
+ * Call it after variable substitution, so a variable can supply the scheme.
+ */
+export function withDefaultScheme(url: string): string {
+  const trimmed = url.trim();
+  // A port colon (`localhost:8080`) is not a scheme: a scheme is followed by `://`
+  if (!trimmed || /^[\w+.-]+:\/\//.test(trimmed)) return trimmed;
+  return `http://${trimmed}`;
+}
+
+/**
  * Checks if a URL might be incomplete (user is still typing)
  */
 export function isIncompleteUrl(url: string): boolean {

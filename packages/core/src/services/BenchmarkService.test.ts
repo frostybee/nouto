@@ -260,6 +260,48 @@ describe('BenchmarkService', () => {
       expect(callConfig.url).toBe('https://dev.example.com/api/users');
     });
 
+    it('sends a URL without a scheme over http://, as Send does', async () => {
+      mockExecuteRequest.mockResolvedValue(makeMockResponse());
+
+      const request = makeRequest({ url: 'localhost:1234/ratelimit-api/' });
+      const result = await service.run(request, makeConfig({ iterations: 2 }), makeEnvData(), jest.fn(), jest.fn());
+
+      expect(mockExecuteRequest.mock.calls.map((call) => call[0].url)).toEqual([
+        'http://localhost:1234/ratelimit-api/',
+        'http://localhost:1234/ratelimit-api/',
+      ]);
+      // The result names the URL that was called
+      expect(result.url).toBe('http://localhost:1234/ratelimit-api/');
+    });
+
+    it('adds http:// to a bare IP address in concurrent and fixed-interval runs too', async () => {
+      mockExecuteRequest.mockResolvedValue(makeMockResponse());
+      const request = makeRequest({ url: '127.0.0.1/ping' });
+
+      await service.run(request, makeConfig({ iterations: 2, concurrency: 2 }), makeEnvData(), jest.fn(), jest.fn());
+      await service.run(request, makeConfig({ iterations: 1, intervalMs: 1 }), makeEnvData(), jest.fn(), jest.fn());
+
+      expect(mockExecuteRequest.mock.calls.map((call) => call[0].url)).toEqual([
+        'http://127.0.0.1/ping',
+        'http://127.0.0.1/ping',
+        'http://127.0.0.1/ping',
+      ]);
+    });
+
+    it('takes the scheme from a variable, and adds http:// when the variable has none', async () => {
+      mockExecuteRequest.mockResolvedValue(makeMockResponse());
+      const request = makeRequest({ url: '{{baseUrl}}/users' });
+      const withBase = (value: string) => makeEnvData({ globalVariables: [{ key: 'baseUrl', value, enabled: true }] });
+
+      await service.run(request, makeConfig({ iterations: 1 }), withBase('https://api.example.com'), jest.fn(), jest.fn());
+      await service.run(request, makeConfig({ iterations: 1 }), withBase('192.168.1.20:8080'), jest.fn(), jest.fn());
+
+      expect(mockExecuteRequest.mock.calls.map((call) => call[0].url)).toEqual([
+        'https://api.example.com/users',
+        'http://192.168.1.20:8080/users',
+      ]);
+    });
+
     it('should substitute variables in headers', async () => {
       mockExecuteRequest.mockResolvedValue(makeMockResponse());
 

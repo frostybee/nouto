@@ -10,6 +10,7 @@ import { collectScopedVariables } from '../utils/collection-tree';
 import { resolveDynamicVariable } from '../utils/dynamic-variables';
 import { splitSetCookieHeader } from '../utils/set-cookie';
 import { findHeaderKey, hasHeader } from '../utils/headers';
+import { withDefaultScheme } from '../utils/validation';
 import type {
   SavedRequest,
   EnvironmentsData,
@@ -529,12 +530,8 @@ export class CollectionRunnerService {
     const { auth, headers: headerRows } = this.resolveInherited(request, collection);
 
     // Build resolved URL with variable substitution
-    let url = modifiedConfig?.url || sub(request.url);
-    // Auto-prepend http:// if no protocol specified (matches Postman/Insomnia behavior;
-    // servers requiring HTTPS will redirect via 301/302)
-    if (url && !/^[\w+.-]+:\/\//.test(url)) {
-      url = 'http://' + url;
-    }
+    // A URL without a scheme is sent over http://, as Send does
+    const url = withDefaultScheme(modifiedConfig?.url || sub(request.url));
 
     // Build headers
     const headers: Record<string, string> = {};

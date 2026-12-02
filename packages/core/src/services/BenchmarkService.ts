@@ -1,6 +1,7 @@
 import { executeRequest } from './HttpClient';
 import { resolveDynamicVariable } from '../utils/dynamic-variables';
 import { hasHeader } from '../utils/headers';
+import { withDefaultScheme } from '../utils/validation';
 import { parseExpectedStatus, isStatusSpecError, pickHeaders, computeStatusBreakdown } from './benchmarkStatus';
 import type { StatusMatcher } from './benchmarkStatus';
 import { buildResponseDetails, DETAILS_MAX_REQUESTS } from './benchmarkDetails';
@@ -38,7 +39,7 @@ export class BenchmarkService {
     const signal = this.abortController.signal;
     const iterations: BenchmarkIteration[] = [];
     const colVars = collectionVariables || [];
-    const url = this.substituteVariables(request.url, envData, colVars);
+    const url = withDefaultScheme(this.substituteVariables(request.url, envData, colVars));
     // An invalid spec falls back to the default rule; the UI and CLI validate before running
     const parsedStatus = parseExpectedStatus(config.expectedStatus);
     const opts: IterationOptions = {
@@ -167,7 +168,9 @@ export class BenchmarkService {
   ): Promise<BenchmarkIteration | null> {
     const startTime = Date.now();
     try {
-      const url = this.substituteVariables(request.url, envData, collectionVariables);
+      // A URL without a scheme goes over http://, as Send does. Left as typed, the
+      // HTTP client would try https:// and fail against a plain local server.
+      const url = withDefaultScheme(this.substituteVariables(request.url, envData, collectionVariables));
       const headers: Record<string, string> = {};
       for (const h of request.headers || []) {
         if (h.enabled && h.key) {

@@ -2110,7 +2110,8 @@
       data: $state.snapshot({
         config: data.config,
         method: benchmarkState.requestMethod || reqStore.method || 'GET',
-        url: substituteVariables(rawUrl),
+        // Variables substituted and http:// added when the scheme is missing, as Send does
+        url: resolved.url,
         headers: resolved.headers ?? [],
         params: rawParams,
         body: rawBody,
