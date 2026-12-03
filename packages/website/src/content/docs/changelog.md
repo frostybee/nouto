@@ -8,6 +8,22 @@ Release history for the Nouto VS Code extension. The desktop app and the standal
 - [Desktop app changelog](https://github.com/frostybee/nouto/blob/main/packages/desktop/CHANGELOG.md)
 - [JSON Explorer extension changelog](https://github.com/frostybee/nouto/blob/main/packages/json-explorer-ext/CHANGELOG.md)
 
+## 1.7.1
+
+Released December 2026.
+
+### Changed
+
+- A URL without a scheme gets one chosen from its host and port, the same way in **Send**, the collection runner, benchmarks, rate limit tests, and GraphQL **Fetch Schema**: `http://` for a local host (`localhost`, an IP address, a single-word name such as `myserver`, or a name ending in `.local`, `.localhost`, `.test`, `.internal`, `.lan`, or `.home.arpa`) and `https://` for any other host. Port 80 always means `http://` and port 443 always means `https://`. A host held in a variable is judged by the variable's value. Before, **Send** used `http://` for every host, so `api.github.com` was sent over HTTP and followed a redirect. To use a different scheme, type it in the URL
+- **Auto-correct URLs** applies its fix when you leave the URL field, not while you type, and the URL bar's scheme suggestion follows the rule above
+
+### Fixed
+
+- **Cancel** works on benchmarks with thousands of iterations. Before, the panel fell behind on large runs and the click was not handled. While a run is in progress the iteration table shows the latest 200 requests; the results list all of them
+- A benchmark or rate limit test on a URL without a scheme, such as `localhost/api` or a bare IP address, no longer fails with a certificate error. It was sent over HTTPS where **Send** used HTTP
+- WebSocket, GraphQL subscription, and SSE requests connect when the URL has no scheme. WebSocket and subscription URLs get `ws://` or `wss://` by the same host and port rule, and a URL that starts with `http://` or `https://` connects over `ws://` or `wss://`. Before, `localhost:9000` failed to connect, and the URL bar suggested `https://` for a WebSocket URL
+- GraphQL **Fetch Schema** resolves variables in the URL
+
 ## 1.7.0
 
 Released December 2026.
