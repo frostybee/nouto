@@ -3,6 +3,8 @@
   import type { BodyState, AuthState, KeyValue } from '../../types';
   import { postMessage, onMessage } from '../../lib/vscode';
   import { trimHeaderRows } from '../../lib/http-helpers';
+  import { withDefaultScheme } from '@nouto/core';
+  import { substituteVariables } from '../../stores/environment.svelte';
   import { setSchemaLoading, setSchema, setSchemaError, graphqlSchemaStore } from '../../stores/graphqlSchema.svelte';
   import GraphQLSchemaExplorer from './GraphQLSchemaExplorer.svelte';
   import CodeMirrorEditor from './CodeMirrorEditor.svelte';
@@ -80,7 +82,12 @@
     showExplorer = true;
     postMessage({
       type: 'introspectGraphQL',
-      data: $state.snapshot({ url, headers: trimHeaderRows(headers || []), auth: auth || { type: 'none' } }),
+      // The URL Send would use: variables resolved, and a scheme added when it is missing
+      data: $state.snapshot({
+        url: withDefaultScheme(substituteVariables(url)),
+        headers: trimHeaderRows(headers || []),
+        auth: auth || { type: 'none' },
+      }),
     });
   }
 

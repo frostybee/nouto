@@ -8,6 +8,7 @@ use crate::services::http_client::{set_default_header, HttpRequestConfig};
 use crate::services::request_executor::{
     spawn_request_execution, HistoryMeta, RequestExecutionContext,
 };
+use crate::services::url_scheme::with_default_scheme;
 use serde_json::Value;
 use std::collections::HashMap;
 use tauri::{AppHandle, Emitter};
@@ -638,7 +639,8 @@ const INTROSPECTION_QUERY: &str = r#"
 /// GraphQL introspection: send the standard introspection query and emit the schema
 #[tauri::command]
 pub async fn introspect_graphql(data: serde_json::Value, app: AppHandle) -> Result<(), AppError> {
-    let url = data["url"].as_str().unwrap_or("").to_string();
+    // A URL without a scheme goes where Send would send it (http:// for a local host)
+    let url = with_default_scheme(data["url"].as_str().unwrap_or(""));
     if url.is_empty() {
         app.emit(
             "graphqlSchemaError",

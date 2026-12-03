@@ -18,7 +18,7 @@ Type or paste the URL into the input next to the method. As you type, the URL ba
 - Suggests URLs from your collections and history after you type two characters.
 - Fills in the method, URL, headers, auth, and body when you paste a cURL command.
 
-If the URL has no scheme, for example `api.example.com/users`, Nouto shows **Did you mean https://api.example.com/users?** below the bar. Select the suggestion or press `Ctrl+I` to apply it. To apply these fixes without asking, turn on **Auto-correct URLs** in **Settings > General**.
+If the URL has no scheme, for example `api.example.com/users`, Nouto shows **Did you mean https://api.example.com/users?** below the bar. Select the suggestion or press `Ctrl+I` to apply it. To apply these fixes without asking, turn on **Auto-correct URLs** in **Settings > General**. Nouto then applies the fix when you leave the URL field.
 
 If you send a URL without a scheme, Nouto chooses the scheme from the host and port. The suggestion, the collection runner, and benchmarks use the same rules:
 

@@ -327,9 +327,11 @@
       }
 
       const suggestion = suggestUrlFix(currentUrl);
-      if (suggestion && settings.autoCorrectUrls) {
-        // Auto-correct: apply fix silently
-        setUrl(suggestion);
+      if (settings.autoCorrectUrls) {
+        // Auto-correct: apply the fix silently, once the field loses focus. The scheme
+        // depends on the whole host and port, so a fix applied while typing would be
+        // chosen from `localhost:4` when the user is on the way to `localhost:443`.
+        if (suggestion && !isFocused) setUrl(suggestion);
         urlSuggestion = null;
       } else {
         // Interactive: show suggestion

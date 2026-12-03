@@ -99,6 +99,18 @@ describe('GraphQLSchemaService', () => {
       expect(schema.types[0].fields![0].name).toBe('users');
     });
 
+    it('adds the scheme Send would use when the URL has none', async () => {
+      mockExecuteRequest.mockResolvedValue(makeSchemaResponse());
+
+      await service.introspect('localhost:4000/graphql', defaultHeaders, defaultAuth);
+      await service.introspect('api.example.com/graphql', defaultHeaders, defaultAuth);
+
+      expect(mockExecuteRequest.mock.calls.map((call) => call[0].url)).toEqual([
+        'http://localhost:4000/graphql',
+        'https://api.example.com/graphql',
+      ]);
+    });
+
     it('should send POST with introspection query', async () => {
       mockExecuteRequest.mockResolvedValue(makeSchemaResponse());
 

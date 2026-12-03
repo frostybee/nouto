@@ -1,5 +1,6 @@
 import { executeRequest } from './HttpClient';
 import type { GraphQLSchema, AuthState, KeyValue } from '../types';
+import { withDefaultScheme } from '../utils/validation';
 
 const INTROSPECTION_QUERY = `
   query IntrospectionQuery {
@@ -87,10 +88,12 @@ export class GraphQLSchemaService {
   private cache: Map<string, CacheEntry> = new Map();
 
   async introspect(
-    url: string,
+    rawUrl: string,
     headers: KeyValue[],
     auth: AuthState
   ): Promise<GraphQLSchema> {
+    // A URL without a scheme goes where Send would send it (http:// for a local host)
+    const url = withDefaultScheme(rawUrl);
     // Check cache (include auth and headers in key so switching tokens/headers invalidates cache)
     const authKey = auth ? `${auth.type}|${auth.token || ''}|${auth.username || ''}` : 'none';
     const headersKey = headers
