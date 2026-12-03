@@ -1,7 +1,7 @@
 <script lang="ts">
   import { request, setMethod, setUrl, setHeaders, setAuth, setBody, isLoading, setLoading, downloadProgress, type HttpMethod } from '../../stores';
   import { setUrlAndParams, setPathParams, resetRequest, requestContext } from '../../stores/request.svelte';
-  import { resolveRequestVariables, resolveEffectiveAuth, trimHeaderRows } from '../../lib/http-helpers';
+  import { resolveRequestVariables, resolveEffectiveAuth, resolveSocketUrl, resolveStreamUrl, trimHeaderRows } from '../../lib/http-helpers';
   import { ui, setConnectionMode } from '../../stores/ui.svelte';
   import { postMessage as vsCodePostMessage } from '../../lib/vscode';
   import { tick } from 'svelte';
@@ -326,7 +326,8 @@
         validationError = null;
       }
 
-      const suggestion = suggestUrlFix(currentUrl);
+      // WebSocket URLs are suggested ws:// or wss://, never http(s)://
+      const suggestion = suggestUrlFix(currentUrl, connectionMode === 'websocket' || connectionMode === 'graphql-ws' ? 'ws' : 'http');
       if (settings.autoCorrectUrls) {
         // Auto-correct: apply the fix silently, once the field loses focus. The scheme
         // depends on the whole host and port, so a fix applied while typing would be
@@ -549,13 +550,13 @@
       }
     } else if (connectionMode === 'websocket') {
       if (!currentUrl.trim()) return;
-      messageBus({ type: 'wsConnect', data: { url: substituteVariables(currentUrl), headers: resolvedHeaderRows(), autoReconnect: false, reconnectIntervalMs: 3000 } });
+      messageBus({ type: 'wsConnect', data: { url: resolveSocketUrl(currentUrl), headers: resolvedHeaderRows(), autoReconnect: false, reconnectIntervalMs: 3000 } });
     } else if (connectionMode === 'sse') {
       if (!currentUrl.trim()) return;
-      messageBus({ type: 'sseConnect', data: { url: substituteVariables(currentUrl), headers: resolvedHeaderRows(), autoReconnect: true, withCredentials: false } });
+      messageBus({ type: 'sseConnect', data: { url: resolveStreamUrl(currentUrl), headers: resolvedHeaderRows(), autoReconnect: true, withCredentials: false } });
     } else if (connectionMode === 'graphql-ws') {
       if (!currentUrl.trim()) return;
-      messageBus({ type: 'gqlSubSubscribe', data: { url: substituteVariables(request.url), headers: resolvedHeaderRows(), query: request.body.content || '', variables: request.body.graphqlVariables, operationName: request.body.graphqlOperationName } } as any);
+      messageBus({ type: 'gqlSubSubscribe', data: { url: resolveSocketUrl(request.url), headers: resolvedHeaderRows(), query: request.body.content || '', variables: request.body.graphqlVariables, operationName: request.body.graphqlOperationName } } as any);
     } else {
       handleSend();
     }
@@ -1160,7 +1161,7 @@
         Unsubscribe
       </button>
     {:else}
-      <button class="send-button" onclick={() => messageBus({ type: 'gqlSubSubscribe', data: { url: substituteVariables(request.url), headers: resolvedHeaderRows(), query: request.body.content || '', variables: request.body.graphqlVariables, operationName: request.body.graphqlOperationName } } as any)} disabled={!currentUrl.trim()}>
+      <button class="send-button" onclick={() => messageBus({ type: 'gqlSubSubscribe', data: { url: resolveSocketUrl(request.url), headers: resolvedHeaderRows(), query: request.body.content || '', variables: request.body.graphqlVariables, operationName: request.body.graphqlOperationName } } as any)} disabled={!currentUrl.trim()}>
         Subscribe
       </button>
     {/if}
@@ -1170,7 +1171,7 @@
         Disconnect
       </button>
     {:else}
-      <button class="send-button" onclick={() => messageBus({ type: 'wsConnect', data: { url: substituteVariables(currentUrl), headers: resolvedHeaderRows(), autoReconnect: false, reconnectIntervalMs: 3000 } })} disabled={!currentUrl.trim()}>
+      <button class="send-button" onclick={() => messageBus({ type: 'wsConnect', data: { url: resolveSocketUrl(currentUrl), headers: resolvedHeaderRows(), autoReconnect: false, reconnectIntervalMs: 3000 } })} disabled={!currentUrl.trim()}>
         Connect
       </button>
     {/if}
@@ -1206,7 +1207,7 @@
         Disconnect
       </button>
     {:else}
-      <button class="send-button" onclick={() => messageBus({ type: 'sseConnect', data: { url: substituteVariables(currentUrl), headers: resolvedHeaderRows(), autoReconnect: true, withCredentials: false } })} disabled={!currentUrl.trim()}>
+      <button class="send-button" onclick={() => messageBus({ type: 'sseConnect', data: { url: resolveStreamUrl(currentUrl), headers: resolvedHeaderRows(), autoReconnect: true, withCredentials: false } })} disabled={!currentUrl.trim()}>
         Connect
       </button>
     {/if}

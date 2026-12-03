@@ -116,12 +116,25 @@ function defaultSchemeFor(urlWithoutScheme: string): 'http' | 'https' {
  * The desktop runner has the same rule in Rust (`services/url_scheme.rs`).
  * Call it after variable substitution, so `{{host}}/x` is judged by the host the
  * variable holds, and a variable can supply the scheme itself.
+ *
+ * With `kind` set to `'ws'` the same choice yields `ws://` and `wss://`, for
+ * WebSocket URLs.
  */
-export function withDefaultScheme(url: string): string {
+export function withDefaultScheme(url: string, kind: 'http' | 'ws' = 'http'): string {
   const trimmed = url.trim();
   // A port colon (`localhost:8080`) is not a scheme: a scheme is followed by `://`
   if (!trimmed || /^[\w+.-]+:\/\//.test(trimmed)) return trimmed;
-  return `${defaultSchemeFor(trimmed)}://${trimmed}`;
+  const scheme = defaultSchemeFor(trimmed);
+  return `${kind === 'ws' ? (scheme === 'http' ? 'ws' : 'wss') : scheme}://${trimmed}`;
+}
+
+/**
+ * The URL a WebSocket connection is opened on. A URL without a scheme gets `ws://`
+ * or `wss://` by the rule above. `http://` becomes `ws://` and `https://` becomes
+ * `wss://`, so a pasted HTTP URL connects; not every WebSocket client accepts those.
+ */
+export function toWebSocketUrl(url: string): string {
+  return withDefaultScheme(url, 'ws').replace(/^http(s?):\/\//i, (_match, s: string) => `ws${s.toLowerCase()}://`);
 }
 
 /**
@@ -142,7 +155,7 @@ export function isIncompleteUrl(url: string): boolean {
 /**
  * Suggests a fix for common URL issues
  */
-export function suggestUrlFix(url: string): string | null {
+export function suggestUrlFix(url: string, kind: 'http' | 'ws' = 'http'): string | null {
   if (!url) return null;
 
   const trimmed = url.trim();
@@ -163,7 +176,7 @@ export function suggestUrlFix(url: string): string | null {
   if (trimmed && !trimmed.startsWith('http://') && !trimmed.startsWith('https://') && !trimmed.startsWith('ws://') && !trimmed.startsWith('wss://')) {
     // Check if it looks like a domain. A trailing dot means the host is still being typed.
     if (/^[a-zA-Z0-9]/.test(trimmed) && (trimmed.includes('.') || trimmed.startsWith('localhost')) && !trimmed.endsWith('.')) {
-      const fixed = withDefaultScheme(trimmed);
+      const fixed = withDefaultScheme(trimmed, kind);
       return fixed !== trimmed ? fixed : null;
     }
   }

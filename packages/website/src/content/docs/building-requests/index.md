@@ -31,7 +31,7 @@ If you send a URL without a scheme, Nouto chooses the scheme from the host and p
 | A host ending in `.local`, `.localhost`, `.test`, `.internal`, `.lan`, or `.home.arpa` | `http://` |
 | Any other host, for example `api.example.com` or `example.com:8080` | `https://` |
 
-The first matching row applies. When a variable holds the host, as in `{{host}}/users`, Nouto applies the rules to the variable's value. To use a different scheme, type it in the URL.
+The first matching row applies. A WebSocket or GraphQL subscription URL gets `ws://` where the table says `http://` and `wss://` where it says `https://`, and one that starts with `http://` or `https://` connects over `ws://` or `wss://`. An SSE URL follows the table as written. When a variable holds the host, as in `{{host}}/users`, Nouto applies the rules to the variable's value. To use a different scheme, type it in the URL.
 
 ## Request tabs
 

@@ -3,7 +3,7 @@
  */
 
 import { substituteVariables, collectionScopedHeaders } from '../stores/environment.svelte';
-import { substitutePathParams, withDefaultScheme } from '@nouto/core';
+import { substitutePathParams, toWebSocketUrl, withDefaultScheme } from '@nouto/core';
 import { resolveRequestWithInheritance } from '@nouto/core/services/InheritanceService';
 import type { AuthInheritance, AuthState, BodyState, Collection, KeyValue, PathParam } from '../types';
 
@@ -39,6 +39,23 @@ export function resolveEffectiveAuth(
  */
 export function trimHeaderRows<T extends { key: string; value: string }>(rows: T[]): T[] {
   return rows.map(row => ({ ...row, key: (row.key || '').trim(), value: (row.value || '').trim() }));
+}
+
+/**
+ * The URL a WebSocket or GraphQL subscription connects to: variables resolved, then
+ * `ws://` or `wss://` added when the scheme is missing, and `http(s)://` turned into
+ * `ws(s)://`. Variables first, so a host held in a variable is judged by its value.
+ */
+export function resolveSocketUrl(url: string): string {
+  return toWebSocketUrl(substituteVariables(url));
+}
+
+/**
+ * The URL an SSE stream is opened on: variables resolved, then `http://` or
+ * `https://` added when the scheme is missing, as Send does.
+ */
+export function resolveStreamUrl(url: string): string {
+  return withDefaultScheme(substituteVariables(url));
 }
 
 /**

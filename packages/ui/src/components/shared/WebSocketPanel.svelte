@@ -3,6 +3,7 @@
   import { postMessage } from '../../lib/vscode';
   import { request } from '../../stores/request.svelte';
   import { substituteVariables } from '../../stores/environment.svelte';
+  import { resolveSocketUrl } from '../../lib/http-helpers';
   import { recordingState, currentSession, savedSessions, replayProgress, replaySpeed, setReplaySpeed, setCurrentSession } from '../../stores/wsRecording.svelte';
   import WebSocketMessageRow from './WebSocketMessageRow.svelte';
   import Tooltip from './Tooltip.svelte';
@@ -46,7 +47,7 @@
     postMessage({
       type: 'wsConnect',
       data: {
-        url: substituteVariables(request.url),
+        url: resolveSocketUrl(request.url),
         protocols: protocols ? protocols.split(',').map(p => p.trim()) : [],
         headers: resolvedHeaders,
         autoReconnect,
@@ -112,7 +113,7 @@
     postMessage({
       type: 'wsStartRecording',
       data: {
-        url: substituteVariables(request.url),
+        url: resolveSocketUrl(request.url),
         protocols: protocols ? protocols.split(',').map(p => p.trim()) : [],
       },
     });

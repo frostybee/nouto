@@ -3,6 +3,7 @@
   import { postMessage } from '../../lib/vscode';
   import { request } from '../../stores/request.svelte';
   import { substituteVariables } from '../../stores/environment.svelte';
+  import { resolveStreamUrl } from '../../lib/http-helpers';
   import SSEEventRow from './SSEEventRow.svelte';
   import Tooltip from './Tooltip.svelte';
 
@@ -34,7 +35,7 @@
     postMessage({
       type: 'sseConnect',
       data: {
-        url: substituteVariables(request.url),
+        url: resolveStreamUrl(request.url),
         headers: resolvedHeaders,
         autoReconnect,
         withCredentials: false,

@@ -1,4 +1,4 @@
-import { suggestUrlFix, withDefaultScheme } from './validation';
+import { suggestUrlFix, toWebSocketUrl, withDefaultScheme } from './validation';
 
 // The same cases as the Rust copy (desktop: services/url_scheme.rs)
 describe('withDefaultScheme', () => {
@@ -82,7 +82,58 @@ describe('withDefaultScheme', () => {
   });
 });
 
+describe('withDefaultScheme for WebSocket URLs', () => {
+  it.each([
+    ['localhost:9000', 'ws://localhost:9000'],
+    ['127.0.0.1:9000/socket', 'ws://127.0.0.1:9000/socket'],
+    ['myserver/ws', 'ws://myserver/ws'],
+    ['app.local:8080', 'ws://app.local:8080'],
+    ['echo.websocket.org', 'wss://echo.websocket.org'],
+    ['api.example.com:8443/ws', 'wss://api.example.com:8443/ws'],
+    ['example.com:80/ws', 'ws://example.com:80/ws'],
+    ['localhost:443/ws', 'wss://localhost:443/ws'],
+  ])('sends %s as %s', (input, expected) => {
+    expect(withDefaultScheme(input, 'ws')).toBe(expected);
+  });
+
+  it('leaves a URL that has a scheme alone', () => {
+    for (const url of ['ws://localhost:9000', 'wss://echo.websocket.org', 'http://localhost:9000', 'https://example.com']) {
+      expect(withDefaultScheme(url, 'ws')).toBe(url);
+    }
+  });
+});
+
+describe('toWebSocketUrl', () => {
+  it('adds ws:// or wss:// when the scheme is missing', () => {
+    expect(toWebSocketUrl('localhost:9000')).toBe('ws://localhost:9000');
+    expect(toWebSocketUrl('echo.websocket.org')).toBe('wss://echo.websocket.org');
+  });
+
+  it('turns an HTTP scheme into the matching WebSocket scheme', () => {
+    expect(toWebSocketUrl('http://localhost:9000/socket')).toBe('ws://localhost:9000/socket');
+    expect(toWebSocketUrl('https://api.example.com/ws?x=1')).toBe('wss://api.example.com/ws?x=1');
+    expect(toWebSocketUrl('HTTPS://api.example.com/ws')).toBe('wss://api.example.com/ws');
+  });
+
+  it('leaves ws://, wss:// and an empty URL alone', () => {
+    expect(toWebSocketUrl('ws://localhost:9000')).toBe('ws://localhost:9000');
+    expect(toWebSocketUrl('wss://echo.websocket.org')).toBe('wss://echo.websocket.org');
+    expect(toWebSocketUrl('')).toBe('');
+  });
+
+  it('only rewrites the scheme at the start', () => {
+    expect(toWebSocketUrl('ws://localhost/x?next=http://other.test')).toBe('ws://localhost/x?next=http://other.test');
+  });
+});
+
 describe('suggestUrlFix', () => {
+  it('suggests a WebSocket scheme when asked for one', () => {
+    expect(suggestUrlFix('localhost:9000', 'ws')).toBe('ws://localhost:9000');
+    expect(suggestUrlFix('echo.websocket.org', 'ws')).toBe('wss://echo.websocket.org');
+    expect(suggestUrlFix('ws://localhost:9000', 'ws')).toBeNull();
+    expect(suggestUrlFix('http://localhost:9000', 'ws')).toBeNull();
+  });
+
   it('suggests the scheme the request would be sent with', () => {
     expect(suggestUrlFix('localhost:3000/x')).toBe('http://localhost:3000/x');
     expect(suggestUrlFix('127.0.0.1:4021/ping')).toBe('http://127.0.0.1:4021/ping');

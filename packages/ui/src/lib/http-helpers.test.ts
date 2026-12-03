@@ -1,5 +1,11 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { resolveRequestVariables, resolveEffectiveAuth, trimHeaderRows } from './http-helpers';
+import {
+  resolveRequestVariables,
+  resolveEffectiveAuth,
+  resolveSocketUrl,
+  resolveStreamUrl,
+  trimHeaderRows,
+} from './http-helpers';
 import { setCollectionScopedHeaders, setGlobalVariables } from '../stores/environment.svelte';
 import type { AuthState, BodyState, Collection, KeyValue } from '../types';
 
@@ -137,5 +143,39 @@ describe('resolveRequestVariables: default scheme', () => {
     expect(resolve('{{local}}/x')).toBe('http://localhost:3000/x');
     expect(resolve('{{remote}}/x')).toBe('https://api.github.com/x');
     expect(resolve('{{full}}/x')).toBe('http://api.github.com/x');
+  });
+});
+
+describe('resolveSocketUrl and resolveStreamUrl', () => {
+  afterEach(() => setGlobalVariables([]));
+
+  it('gives a WebSocket URL without a scheme ws:// or wss://', () => {
+    expect(resolveSocketUrl('localhost:9000/socket')).toBe('ws://localhost:9000/socket');
+    expect(resolveSocketUrl('echo.websocket.org')).toBe('wss://echo.websocket.org');
+  });
+
+  it('turns an HTTP URL into a WebSocket URL', () => {
+    expect(resolveSocketUrl('http://localhost:4000/graphql')).toBe('ws://localhost:4000/graphql');
+    expect(resolveSocketUrl('https://api.example.com/graphql')).toBe('wss://api.example.com/graphql');
+    expect(resolveSocketUrl('wss://api.example.com/graphql')).toBe('wss://api.example.com/graphql');
+  });
+
+  it('gives an SSE URL without a scheme http:// or https://', () => {
+    expect(resolveStreamUrl('127.0.0.1:4010/events')).toBe('http://127.0.0.1:4010/events');
+    expect(resolveStreamUrl('api.example.com/events')).toBe('https://api.example.com/events');
+    expect(resolveStreamUrl('http://api.example.com/events')).toBe('http://api.example.com/events');
+  });
+
+  it('judges a host held in a variable by its value', () => {
+    setGlobalVariables([
+      { key: 'local', value: 'localhost:9000', enabled: true },
+      { key: 'remote', value: 'api.example.com', enabled: true },
+      { key: 'full', value: 'https://api.example.com', enabled: true },
+    ]);
+    expect(resolveSocketUrl('{{local}}/ws')).toBe('ws://localhost:9000/ws');
+    expect(resolveSocketUrl('{{remote}}/ws')).toBe('wss://api.example.com/ws');
+    expect(resolveSocketUrl('{{full}}/ws')).toBe('wss://api.example.com/ws');
+    expect(resolveStreamUrl('{{local}}/events')).toBe('http://localhost:9000/events');
+    expect(resolveStreamUrl('{{remote}}/events')).toBe('https://api.example.com/events');
   });
 });
